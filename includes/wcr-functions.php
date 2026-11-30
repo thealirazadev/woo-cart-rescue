@@ -485,6 +485,141 @@ function wcr_is_opted_out( $email ) {
 }
 
 /**
+ * Returns the order statuses that count as a real purchase.
+ *
+ * Only these suppress or close a recovery sequence. A block checkout creates a
+ * `checkout-draft` order as soon as the shopper reaches checkout, and a
+ * redirect gateway leaves an unpaid `pending` order behind; neither is a
+ * purchase, and both are exactly the carts the sequence exists to recover.
+ * Defaults to WooCommerce's paid statuses plus `on-hold` (offline payments
+ * awaiting confirmation). Filterable through `wcr_purchase_order_statuses`.
+ *
+ * @return string[] Status slugs without the `wc-` prefix.
+ */
+function wcr_purchase_order_statuses() {
+	$statuses   = function_exists( 'wc_get_is_paid_statuses' ) ? (array) wc_get_is_paid_statuses() : array( 'processing', 'completed' );
+	$statuses[] = 'on-hold';
+
+	/**
+	 * Filters the order statuses that count as a purchase for recovery suppression.
+	 *
+	 * @param string[] $statuses Status slugs without the `wc-` prefix.
+	 */
+	$statuses = (array) apply_filters( 'wcr_purchase_order_statuses', $statuses );
+
+	$clean = array();
+
+	foreach ( $statuses as $status ) {
+		$status = sanitize_key( (string) preg_replace( '/^wc-/', '', (string) $status ) );
+
+		if ( '' !== $status ) {
+			$clean[ $status ] = true;
+		}
+	}
+
+	return array_keys( $clean );
+}
+
+/**
+ * Whether a customer has placed a real purchase since a point in time.
+ *
+ * Matches on the user id and the email together, so a logged-in customer who
+ * also checked out as a guest is still found. Uses the CRUD order query, so it
+ * works with both HPOS and the posts store. Only statuses from
+ * wcr_purchase_order_statuses() count.
+ *
+ * @param string $email     Customer email, or empty.
+ * @param int    $user_id   User id, or 0 for guests.
+ * @param string $since_gmt UTC MySQL datetime; orders created at or after it count.
+ * @return bool
+ */
+function wcr_customer_has_order_since( $email, $user_id, $since_gmt ) {
+	if ( ! function_exists( 'wc_get_orders' ) ) {
+		return false;
+	}
+
+	$customers = array();
+	$user_id   = absint( $user_id );
+	$email     = trim( (string) $email );
+
+	if ( $user_id > 0 ) {
+		$customers[] = $user_id;
+	}
+
+	if ( '' !== $email ) {
+		$customers[] = $email;
+	}
+
+	$since    = ( '' !== trim( (string) $since_gmt ) ) ? strtotime( $since_gmt . ' UTC' ) : false;
+	$statuses = wcr_purchase_order_statuses();
+
+	if ( array() === $customers || false === $since || array() === $statuses ) {
+		return false;
+	}
+
+	$orders = wc_get_orders(
+		array(
+			'type'         => 'shop_order',
+			'limit'        => 1,
+			'return'       => 'ids',
+			'status'       => $statuses,
+			'date_created' => '>=' . $since,
+			'customer'     => $customers,
+		)
+	);
+
+	return ! empty( $orders );
+}
+
+/**
+ * Moves an open cart to a terminal status and cancels its pending sends.
+ *
+ * The transition is a conditional update on the expected current statuses, so
+ * concurrent activity on the row wins and a cart is never closed twice. The
+ * status changes before sends are cancelled, so an in-flight worker's recheck
+ * sees the closed cart and stops.
+ *
+ * @param int      $cart_id Cart row id.
+ * @param string   $status  Terminal status: completed or unsubscribed.
+ * @param string   $event   Event type to record when the cart was closed.
+ * @param string   $source  Which path closed it, recorded on the event.
+ * @param string[] $from    Statuses the cart may be closed from: active and/or abandoned.
+ * @return bool Whether this call closed the cart.
+ */
+function wcr_close_cart( $cart_id, $status, $event, $source, $from = array( 'active' ) ) {
+	global $wpdb;
+
+	$table   = wcr_table( 'carts' );
+	$cart_id = absint( $cart_id );
+	$from    = array_values( array_intersect( (array) $from, array( 'active', 'abandoned' ) ) );
+
+	if ( '' === $table || 0 === $cart_id || array() === $from ) {
+		return false;
+	}
+
+	$now          = wcr_now();
+	$placeholders = implode( ', ', array_fill( 0, count( $from ), '%s' ) );
+
+	// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Trusted whitelisted table name; values are prepared.
+	$updated = $wpdb->query(
+		$wpdb->prepare(
+			"UPDATE {$table} SET status = %s, updated_at = %s WHERE id = %d AND status IN ({$placeholders})",
+			array_merge( array( (string) $status, $now, $cart_id ), $from )
+		)
+	);
+	// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+
+	if ( ! $updated ) {
+		return false;
+	}
+
+	wcr_log_event( $cart_id, null, (string) $event, array( 'source' => (string) $source ) );
+	wcr_cancel_pending_sends( $cart_id );
+
+	return true;
+}
+
+/**
  * Loads a cart row by id.
  *
  * @param int $cart_id Cart row id.
