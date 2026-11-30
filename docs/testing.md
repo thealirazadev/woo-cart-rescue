@@ -18,8 +18,9 @@
   - privacy: retention purge vs anonymization, exporter output, eraser effect;
   - uninstall: tables, options, and scheduled actions removed.
 - Manual QA (cannot be automated meaningfully): real email rendering in the mail catcher (HTML and
-  plain text), checkout consent UX on the classic checkout with a real theme, the report against
-  hand-counted table rows, and the full happy path clicked end to end.
+  plain text), checkout consent UX on the classic checkout and on the Checkout block (tick the
+  box, type an email, confirm one capture request and one cart row) with a real theme, the report
+  against hand-counted table rows, and the full happy path clicked end to end.
 
 ## Environment and commands
 
