@@ -258,4 +258,58 @@ class WCR_Test_Endpoints extends WP_UnitTestCase {
 		$optouts = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$optouts_table} WHERE email_hash = %s", wcr_email_hash( 'bye@example.com' ) ) );
 		$this->assertSame( 1, $optouts );
 	}
+
+	/**
+	 * A GET or HEAD on the unsubscribe link only asks for confirmation.
+	 *
+	 * Link scanners and mail prefetchers follow every link with GET; none of them
+	 * may unsubscribe the shopper.
+	 *
+	 * @return void
+	 */
+	public function test_unsubscribe_get_and_head_change_nothing() {
+		list( $cart_id, , $token ) = $this->seed_with_token();
+		$endpoints                 = new WCR_Endpoints();
+
+		$this->assertSame( 'confirm', $endpoints->process_unsubscribe( $token, 'GET' ) );
+		$this->assertSame( 'confirm', $endpoints->process_unsubscribe( $token, 'HEAD' ) );
+
+		$this->assertSame( 'abandoned', wcr_get_cart( $cart_id )->status );
+		$this->assertFalse( wcr_is_opted_out( 'shopper@example.com' ) );
+	}
+
+	/**
+	 * A POST, from the confirmation form or a one-click client, unsubscribes. Idempotent.
+	 *
+	 * @return void
+	 */
+	public function test_unsubscribe_post_applies_and_is_idempotent() {
+		list( $cart_id, , $token ) = $this->seed_with_token();
+		$endpoints                 = new WCR_Endpoints();
+
+		$this->assertSame( 'done', $endpoints->process_unsubscribe( $token, 'POST' ) );
+		$this->assertSame( 'unsubscribed', wcr_get_cart( $cart_id )->status );
+		$this->assertTrue( wcr_is_opted_out( 'shopper@example.com' ) );
+
+		$this->assertSame( 'done', $endpoints->process_unsubscribe( $token, 'POST' ) );
+		$this->assertSame( 'done', $endpoints->process_unsubscribe( $token, 'GET' ), 'An already unsubscribed shopper sees the confirmation, not the form.' );
+	}
+
+	/**
+	 * An invalid token never reaches the form or the opt-out list, whatever the method.
+	 *
+	 * @return void
+	 */
+	public function test_unsubscribe_invalid_token_for_any_method() {
+		list( $cart_id, , $token ) = $this->seed_with_token();
+		$parts                     = explode( '.', $token );
+		$parts[3]                  = str_repeat( '0', 64 );
+		$forged                    = implode( '.', $parts );
+		$endpoints                 = new WCR_Endpoints();
+
+		$this->assertSame( 'invalid', $endpoints->process_unsubscribe( $forged, 'GET' ) );
+		$this->assertSame( 'invalid', $endpoints->process_unsubscribe( $forged, 'POST' ) );
+		$this->assertSame( 'abandoned', wcr_get_cart( $cart_id )->status );
+		$this->assertFalse( wcr_is_opted_out( 'shopper@example.com' ) );
+	}
 }
