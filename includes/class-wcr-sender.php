@@ -71,6 +71,15 @@ class WCR_Sender {
 			return;
 		}
 
+		// An order placed through a path that never reached the order hook (an admin or
+		// phone order, a REST client, or a checkout flow this plugin does not hook) still
+		// has to stop the sequence: never ask a customer to finish a purchase they made.
+		if ( wcr_customer_has_order_since( (string) $cart->email, (int) $cart->user_id, (string) $cart->created_at ) ) {
+			$this->mark( $send_id, 'cancelled' );
+			wcr_close_cart( (int) $cart->id, 'completed', 'order_completed', 'send_recheck', array( 'abandoned' ) );
+			return;
+		}
+
 		$ttl   = wcr_clamp( $settings['token_ttl_days'], 1, 365 ) * DAY_IN_SECONDS;
 		$token = WCR_Token::generate( $send_id, $ttl );
 

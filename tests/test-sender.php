@@ -121,6 +121,62 @@ class WCR_Test_Sender extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A purchase that bypassed the order hook still stops the send and closes the cart.
+	 *
+	 * Covers orders created in wp-admin, over REST, or by any checkout flow whose hook
+	 * the plugin does not listen to: the customer must never be asked to finish a
+	 * purchase they have already made.
+	 *
+	 * @return void
+	 */
+	public function test_purchase_since_capture_cancels_send() {
+		if ( ! function_exists( 'wc_create_order' ) ) {
+			$this->markTestSkipped( 'WooCommerce order helpers unavailable.' );
+		}
+
+		list( $cart_id, $send_id ) = $this->seed( 'abandoned' );
+
+		$order = wc_create_order();
+		$order->set_billing_email( 'shopper@example.com' );
+		$order->set_status( 'processing' );
+		$order->save();
+
+		// Discard WooCommerce's own order notifications; only recovery mail is counted.
+		if ( function_exists( 'reset_phpmailer_instance' ) ) {
+			reset_phpmailer_instance();
+		}
+
+		( new WCR_Sender() )->handle( $send_id );
+
+		$this->assertSame( 'cancelled', $this->send_row( $send_id )->status );
+		$this->assertSame( 'completed', wcr_get_cart( $cart_id )->status );
+		$this->assertSame( 0, $this->sent_count() );
+	}
+
+	/**
+	 * An unpaid order since capture does not suppress the reminder.
+	 *
+	 * @return void
+	 */
+	public function test_unpaid_order_since_capture_still_sends() {
+		if ( ! function_exists( 'wc_create_order' ) ) {
+			$this->markTestSkipped( 'WooCommerce order helpers unavailable.' );
+		}
+
+		list( $cart_id, $send_id ) = $this->seed( 'abandoned' );
+
+		$order = wc_create_order();
+		$order->set_billing_email( 'shopper@example.com' );
+		$order->set_status( 'pending' );
+		$order->save();
+
+		( new WCR_Sender() )->handle( $send_id );
+
+		$this->assertSame( 'sent', $this->send_row( $send_id )->status );
+		$this->assertSame( 'abandoned', wcr_get_cart( $cart_id )->status );
+	}
+
+	/**
 	 * A valid abandoned cart sends and records the token hash.
 	 *
 	 * @return void
