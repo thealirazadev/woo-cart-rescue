@@ -15,6 +15,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 class WCR_Sender {
 
 	/**
+	 * Maximum dispatch attempts for one send, the first included.
+	 */
+	const MAX_ATTEMPTS = 3;
+
+	/**
 	 * Registers the send action handler.
 	 *
 	 * @return void
@@ -109,10 +114,127 @@ class WCR_Sender {
 			wcr_log_event( (int) $cart->id, $send_id, 'email_sent', array( 'step' => (int) $send->step ) );
 			$this->chain_next( (int) $send->step, (int) $cart->id );
 		} else {
-			$this->mark( $send_id, 'failed' );
-			wcr_log_event( (int) $cart->id, $send_id, 'email_failed', array( 'step' => (int) $send->step ) );
-			wcr_log( 'error', 'Recovery email failed to send.', array( 'send_id' => $send_id ) );
+			$this->handle_failure( $send, $cart, $coupon_code );
 		}
+	}
+
+	/**
+	 * Retries a failed dispatch with backoff, or fails the send for good.
+	 *
+	 * A mailer error is often transient (SMTP timeout, provider rate limit), and
+	 * a failed step used to end the whole sequence for that cart. The send is now
+	 * put back to scheduled with a growing delay, up to MAX_ATTEMPTS dispatches.
+	 * A disabled step email cannot succeed on a retry, so it fails at once. The
+	 * coupon minted for the undelivered email is deleted either way; a retry
+	 * mints a fresh one.
+	 *
+	 * @param object $send        Send row as read before the claim.
+	 * @param object $cart        Cart row.
+	 * @param string $coupon_code Coupon minted for this attempt, or empty.
+	 * @return void
+	 */
+	protected function handle_failure( $send, $cart, $coupon_code ) {
+		$send_id  = (int) $send->id;
+		$attempts = ( isset( $send->attempts ) ? (int) $send->attempts : 0 ) + 1;
+		$delay    = $this->email_enabled( (int) $send->step ) ? wcr_send_retry_delay( $attempts, self::MAX_ATTEMPTS ) : 0;
+		$context  = array(
+			'step'    => (int) $send->step,
+			'attempt' => $attempts,
+		);
+
+		if ( '' !== (string) $coupon_code ) {
+			wcr_delete_recovery_coupon( $coupon_code );
+		}
+
+		if ( $delay > 0 ) {
+			$rescheduled = $this->reschedule( $send_id, $attempts, $delay );
+
+			wcr_log_event( (int) $cart->id, $send_id, 'email_failed', $rescheduled ? array_merge( $context, array( 'retry_in' => $delay ) ) : $context );
+
+			if ( $rescheduled ) {
+				wcr_log( 'warning', 'Recovery email failed to send; retry scheduled.', array_merge( array( 'send_id' => $send_id ), $context ) );
+			}
+
+			// Not rescheduled means the row left `sending` meanwhile (an order or an
+			// unsubscribe cancelled it), and that status must stand.
+			return;
+		}
+
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Status update on a trusted table.
+		$wpdb->update(
+			wcr_table( 'sends' ),
+			array(
+				'status'      => 'failed',
+				'attempts'    => $attempts,
+				'coupon_code' => null,
+				'updated_at'  => wcr_now(),
+			),
+			array( 'id' => $send_id ),
+			array( '%s', '%d', '%s', '%s' ),
+			array( '%d' )
+		);
+
+		wcr_log_event( (int) $cart->id, $send_id, 'email_failed', $context );
+		wcr_log( 'error', 'Recovery email failed to send.', array_merge( array( 'send_id' => $send_id ), $context ) );
+	}
+
+	/**
+	 * Puts a claimed send back to scheduled for a retry and queues its action.
+	 *
+	 * Conditional on the row still being `sending`, so a concurrent cancel wins.
+	 * The token from the failed attempt is dropped; the retry signs a new one.
+	 *
+	 * @param int $send_id  Send row id.
+	 * @param int $attempts Attempts made so far.
+	 * @param int $delay    Minutes until the retry.
+	 * @return bool Whether the retry was scheduled.
+	 */
+	protected function reschedule( $send_id, $attempts, $delay ) {
+		global $wpdb;
+
+		$table         = wcr_table( 'sends' );
+		$timestamp     = time() + ( (int) $delay * MINUTE_IN_SECONDS );
+		$scheduled_for = gmdate( 'Y-m-d H:i:s', $timestamp );
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted whitelisted table name; values are prepared.
+		$updated = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$table} SET status = 'scheduled', attempts = %d, scheduled_for = %s, token_hash = NULL, token_expires_at = NULL, coupon_code = NULL, updated_at = %s WHERE id = %d AND status = 'sending'",
+				(int) $attempts,
+				$scheduled_for,
+				wcr_now(),
+				(int) $send_id
+			)
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+		if ( ! $updated ) {
+			return false;
+		}
+
+		if ( function_exists( 'as_schedule_single_action' ) && ! as_schedule_single_action( $timestamp, 'wcr_send_step', array( (int) $send_id ), 'woo-cart-rescue' ) ) {
+			wcr_log( 'error', 'Failed to schedule a send retry.', array( 'send_id' => (int) $send_id ) );
+		}
+
+		return true;
+	}
+
+	/**
+	 * Whether the WooCommerce email for a step is switched on.
+	 *
+	 * @param int $step Step number 1..3.
+	 * @return bool
+	 */
+	protected function email_enabled( $step ) {
+		require_once WCR_PATH . 'includes/class-wcr-email-recovery.php';
+
+		if ( ! class_exists( 'WCR_Email_Recovery' ) ) {
+			return false;
+		}
+
+		return ( new WCR_Email_Recovery( (int) $step ) )->is_enabled();
 	}
 
 	/**
