@@ -24,10 +24,15 @@ server-rendered; neither adds a custom route.
 ## 1. Restore link
 
 ```
-GET {home_url}/?wcr_action=restore&wcr_token={token}
+GET  {home_url}/?wcr_action=restore&wcr_token={token}   -> confirmation page, no state change
+POST {home_url}/?wcr_action=restore&wcr_token={token}   -> restore
 ```
 
 - Auth: the token itself. No cookies or login required; works in a fresh browser session.
+- Only POST spends the token. Corporate link scanners and mail prefetchers follow every link in an
+  email before the shopper does, so a GET or HEAD runs the validation below and, when it passes,
+  renders a confirmation page whose single "Restore my cart" button POSTs back to the same URL.
+  A GET with an invalid token gets the failure behavior directly.
 - Token format: `{send_id}.{expires}.{nonce}.{sig}` (see docs/architecture.md, Token format).
 
 Validation, in order (any failure stops with the generic outcome; reason code in parentheses is
@@ -44,7 +49,7 @@ log-only):
    completed, unsubscribed, anonymized).
 7. Cart contents JSON must decode to a non-empty item list (`empty_cart`).
 
-Success behavior:
+Success behavior (POST):
 
 - Current session cart is replaced with the stored items; items no longer purchasable (deleted,
   out of stock) are skipped and one notice lists them.
