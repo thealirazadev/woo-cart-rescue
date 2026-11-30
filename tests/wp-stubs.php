@@ -114,6 +114,17 @@ if ( ! function_exists( 'get_option' ) ) {
 	}
 }
 
+if ( ! function_exists( 'add_option' ) ) {
+	function add_option( $name, $value = '', $deprecated = '', $autoload = null ) {
+		if ( array_key_exists( $name, $GLOBALS['wcr_stub_options'] ) ) {
+			return false;
+		}
+
+		$GLOBALS['wcr_stub_options'][ $name ] = $value;
+		return true;
+	}
+}
+
 if ( ! function_exists( 'update_option' ) ) {
 	function update_option( $name, $value ) {
 		$GLOBALS['wcr_stub_options'][ $name ] = $value;

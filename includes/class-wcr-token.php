@@ -19,14 +19,49 @@ if ( ! defined( 'ABSPATH' ) ) {
 class WCR_Token {
 
 	/**
-	 * Returns the per-site signing secret.
+	 * Returns the per-site signing secret, creating it if it is missing.
 	 *
-	 * @return string
+	 * Activation normally creates the secret, but it can be absent: the plugin
+	 * was updated in place or deployed without running activation, the option
+	 * was deleted, or a database import dropped it. Signing with an empty key
+	 * would make every token an unkeyed hash anyone can compute, so a missing
+	 * secret is generated here instead, once, and re-read so concurrent
+	 * requests settle on whichever value was stored first.
+	 *
+	 * @return string The secret, or an empty string only if none could be stored.
 	 */
 	public static function secret() {
 		$secret = get_option( 'wcr_token_secret' );
 
-		return is_string( $secret ) ? $secret : '';
+		if ( is_string( $secret ) && '' !== $secret ) {
+			return $secret;
+		}
+
+		try {
+			$fresh = bin2hex( random_bytes( 32 ) );
+		} catch ( Exception $e ) {
+			wcr_log( 'error', 'Failed to generate the token signing secret.' );
+			return '';
+		}
+
+		// add_option() only writes when the option is absent, so a value another
+		// request stored meanwhile is kept; an empty stored value is replaced.
+		if ( false === get_option( 'wcr_token_secret' ) ) {
+			add_option( 'wcr_token_secret', $fresh, '', false );
+		} else {
+			update_option( 'wcr_token_secret', $fresh, false );
+		}
+
+		$secret = get_option( 'wcr_token_secret' );
+
+		if ( ! is_string( $secret ) || '' === $secret ) {
+			wcr_log( 'error', 'The token signing secret could not be stored.' );
+			return '';
+		}
+
+		wcr_log( 'warning', 'The token signing secret was missing and has been regenerated.' );
+
+		return $secret;
 	}
 
 	/**
@@ -51,11 +86,18 @@ class WCR_Token {
 	 * @param int $send_id     Send row id.
 	 * @param int $ttl_seconds Time-to-live in seconds.
 	 * @return array{token:string,hash:string,expires:int}
+	 * @throws RuntimeException When no signing secret is available.
 	 */
 	public static function generate( $send_id, $ttl_seconds ) {
+		$secret = self::secret();
+
+		if ( '' === $secret ) {
+			throw new RuntimeException( 'Refusing to sign a token without a signing secret.' );
+		}
+
 		$expires = time() + (int) $ttl_seconds;
 		$nonce   = bin2hex( random_bytes( 16 ) );
-		$token   = self::build( $send_id, $expires, $nonce, self::secret() );
+		$token   = self::build( $send_id, $expires, $nonce, $secret );
 
 		return array(
 			'token'   => $token,
@@ -110,9 +152,14 @@ class WCR_Token {
 	 *
 	 * @param string $token  Token string.
 	 * @param string $secret Signing secret.
-	 * @return array|false Parsed parts on success, false on any structural or signature failure.
+	 * @return array|false Parsed parts on success, false on an empty secret or any structural or signature failure.
 	 */
 	public static function verify( $token, $secret ) {
+		// A token signed with an empty key proves nothing; never accept one.
+		if ( ! is_string( $secret ) || '' === $secret ) {
+			return false;
+		}
+
 		$parsed = self::parse( $token );
 
 		if ( false === $parsed ) {

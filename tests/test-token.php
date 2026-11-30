@@ -136,4 +136,62 @@ class WCR_Test_Token extends TestCase {
 		$this->assertSame( WCR_Token::hash( $generated['token'] ), $generated['hash'] );
 		$this->assertGreaterThan( time(), $generated['expires'] );
 	}
+
+	/**
+	 * Removes the stored signing secret in either test mode.
+	 *
+	 * @return void
+	 */
+	protected function forget_secret() {
+		if ( function_exists( 'delete_option' ) ) {
+			delete_option( 'wcr_token_secret' );
+		}
+
+		unset( $GLOBALS['wcr_stub_options']['wcr_token_secret'] );
+	}
+
+	/**
+	 * Nothing verifies against an empty secret, including a token signed with one.
+	 *
+	 * @return void
+	 */
+	public function test_verify_rejects_empty_secret() {
+		$unkeyed = WCR_Token::build( 42, 2000000000, 'deadbeef', '' );
+
+		$this->assertFalse( WCR_Token::verify( $unkeyed, '' ) );
+		$this->assertFalse( WCR_Token::verify( $unkeyed, self::SECRET ) );
+	}
+
+	/**
+	 * A missing secret is generated and stored instead of signing with an empty key.
+	 *
+	 * @return void
+	 */
+	public function test_missing_secret_is_generated_and_kept() {
+		$this->forget_secret();
+
+		$secret = WCR_Token::secret();
+
+		$this->assertMatchesRegularExpression( '/^[0-9a-f]{64}$/', $secret );
+		$this->assertSame( $secret, get_option( 'wcr_token_secret' ) );
+		$this->assertSame( $secret, WCR_Token::secret(), 'The stored secret must be reused, not regenerated.' );
+
+		$generated = WCR_Token::generate( 7, 3600 );
+		$this->assertIsArray( WCR_Token::verify( $generated['token'], $secret ) );
+		$this->assertFalse( WCR_Token::verify( $generated['token'], '' ) );
+	}
+
+	/**
+	 * An empty stored secret is replaced rather than used.
+	 *
+	 * @return void
+	 */
+	public function test_empty_stored_secret_is_replaced() {
+		update_option( 'wcr_token_secret', '' );
+
+		$secret = WCR_Token::secret();
+
+		$this->assertNotSame( '', $secret );
+		$this->assertSame( $secret, get_option( 'wcr_token_secret' ) );
+	}
 }
