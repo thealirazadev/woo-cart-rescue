@@ -311,10 +311,11 @@ function wcr_enqueue_send( $cart_id, $step, $scheduled_for ) {
 				'token_expires_at' => null,
 				'token_used_at'    => null,
 				'sent_at'          => null,
+				'attempts'         => 0,
 				'updated_at'       => $now,
 			),
 			array( 'id' => absint( $existing->id ) ),
-			array( '%s', '%s', '%s', '%s', '%s', '%s', '%s' ),
+			array( '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%s' ),
 			array( '%d' )
 		);
 
@@ -604,6 +605,66 @@ function wcr_generate_recovery_coupon( $send_id, $settings ) {
 	}
 
 	return $code;
+}
+
+/**
+ * Deletes an auto-generated recovery coupon by code.
+ *
+ * Used when the email that would have carried the coupon was never delivered,
+ * so an undelivered single-use coupon does not linger until it expires. Only
+ * coupons this plugin generated (tagged `_wcr_auto_generated`) are deleted.
+ *
+ * @param string $code Coupon code.
+ * @return bool Whether a coupon was deleted.
+ */
+function wcr_delete_recovery_coupon( $code ) {
+	$code = (string) $code;
+
+	if ( '' === $code || ! function_exists( 'wc_get_coupon_id_by_code' ) || ! class_exists( 'WC_Coupon' ) ) {
+		return false;
+	}
+
+	$coupon_id = wc_get_coupon_id_by_code( $code );
+
+	if ( ! $coupon_id ) {
+		return false;
+	}
+
+	$coupon = new WC_Coupon( $coupon_id );
+
+	if ( 'yes' !== $coupon->get_meta( '_wcr_auto_generated' ) ) {
+		return false;
+	}
+
+	return (bool) $coupon->delete( true );
+}
+
+/**
+ * Returns the backoff before retrying a failed send, in minutes. Pure.
+ *
+ * Attempts are counted from 1. A send gets at most $max_attempts dispatches;
+ * once the attempt that just failed reaches it, no retry is due and 0 is
+ * returned. The delay grows 15, 60, then 240 minutes, so a short mail outage
+ * is ridden out without hammering a broken mailer.
+ *
+ * @param int $attempt      Number of the attempt that just failed, from 1.
+ * @param int $max_attempts Maximum dispatch attempts for one send.
+ * @return int Minutes until the next attempt, or 0 when the send should fail for good.
+ */
+function wcr_send_retry_delay( $attempt, $max_attempts ) {
+	$attempt      = (int) $attempt;
+	$max_attempts = (int) $max_attempts;
+
+	if ( $attempt < 1 || $attempt >= $max_attempts ) {
+		return 0;
+	}
+
+	$schedule = array(
+		1 => 15,
+		2 => 60,
+	);
+
+	return isset( $schedule[ $attempt ] ) ? $schedule[ $attempt ] : 240;
 }
 
 /**

@@ -17,7 +17,7 @@ class WCR_Install {
 	/**
 	 * Highest migration number the current code knows how to apply.
 	 */
-	const DB_VERSION = 2;
+	const DB_VERSION = 3;
 
 	/**
 	 * Runs the full activation routine: migrations, secret, and scheduled actions.
@@ -219,6 +219,45 @@ class WCR_Install {
 			cart_id BIGINT UNSIGNED NOT NULL,
 			step TINYINT UNSIGNED NOT NULL,
 			status VARCHAR(20) NOT NULL DEFAULT 'scheduled',
+			token_hash CHAR(64) NULL,
+			token_expires_at DATETIME NULL,
+			token_used_at DATETIME NULL,
+			coupon_code VARCHAR(64) NULL,
+			scheduled_for DATETIME NOT NULL,
+			sent_at DATETIME NULL,
+			created_at DATETIME NOT NULL,
+			updated_at DATETIME NOT NULL,
+			PRIMARY KEY  (id),
+			UNIQUE KEY cart_step (cart_id, step),
+			KEY status_scheduled (status, scheduled_for)
+		) {$charset_collate};";
+
+		dbDelta( $schema );
+	}
+
+	/**
+	 * Migration 3: adds the attempts counter to wcr_sends.
+	 *
+	 * Counts dispatch attempts for the bounded retry with backoff in WCR_Sender.
+	 * Existing rows start at 0. dbDelta diffs the full table definition and
+	 * issues the ADD COLUMN; earlier migrations are left untouched.
+	 *
+	 * @return void
+	 */
+	private static function migrate_3() {
+		global $wpdb;
+
+		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+
+		$charset_collate = $wpdb->get_charset_collate();
+		$prefix          = $wpdb->prefix;
+
+		$schema = "CREATE TABLE {$prefix}wcr_sends (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			cart_id BIGINT UNSIGNED NOT NULL,
+			step TINYINT UNSIGNED NOT NULL,
+			status VARCHAR(20) NOT NULL DEFAULT 'scheduled',
+			attempts SMALLINT UNSIGNED NOT NULL DEFAULT 0,
 			token_hash CHAR(64) NULL,
 			token_expires_at DATETIME NULL,
 			token_used_at DATETIME NULL,
