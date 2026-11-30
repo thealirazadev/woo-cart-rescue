@@ -187,13 +187,7 @@ class WCR_Sender {
 			),
 			home_url( '/' )
 		);
-		$unsubscribe_url = add_query_arg(
-			array(
-				'wcr_action' => 'unsubscribe',
-				'wcr_token'  => $token,
-			),
-			home_url( '/' )
-		);
+		$unsubscribe_url = wcr_unsubscribe_url( $token );
 
 		$email = new WCR_Email_Recovery( (int) $send->step );
 

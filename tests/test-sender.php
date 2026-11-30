@@ -156,6 +156,26 @@ class WCR_Test_Sender extends WP_UnitTestCase {
 	}
 
 	/**
+	 * The email carries List-Unsubscribe and exactly one unsubscribe link in the body.
+	 *
+	 * The HTML template prints the link through esc_url(), which encodes "&"; the
+	 * footer fallback used to miss that and append a second link to every email.
+	 *
+	 * @return void
+	 */
+	public function test_recovery_email_has_list_unsubscribe_and_one_link() {
+		list( , $send_id ) = $this->seed( 'abandoned' );
+
+		( new WCR_Sender() )->handle( $send_id );
+
+		$this->assertSame( 1, $this->sent_count() );
+		$mail = $GLOBALS['phpmailer']->mock_sent[0];
+
+		$this->assertMatchesRegularExpression( '/^List-Unsubscribe: <http[^>]*wcr_action=unsubscribe[^>]*>/mi', $mail['header'] );
+		$this->assertSame( 1, substr_count( $mail['body'], 'wcr_action=unsubscribe' ) );
+	}
+
+	/**
 	 * Running the same send twice produces exactly one email.
 	 *
 	 * @return void

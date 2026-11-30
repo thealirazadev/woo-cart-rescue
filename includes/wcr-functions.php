@@ -665,6 +665,61 @@ function wcr_render_merge_tags( $template, $data ) {
 }
 
 /**
+ * Builds the signed unsubscribe URL for a token.
+ *
+ * The same URL serves the link in the email body (GET shows a confirmation
+ * form), the form's own POST, and the one-click POST a mailbox provider sends
+ * from the List-Unsubscribe header.
+ *
+ * @param string $token Full token string.
+ * @return string
+ */
+function wcr_unsubscribe_url( $token ) {
+	return add_query_arg(
+		array(
+			'wcr_action' => 'unsubscribe',
+			'wcr_token'  => rawurlencode( (string) $token ),
+		),
+		home_url( '/' )
+	);
+}
+
+/**
+ * Builds the RFC 2369 / RFC 8058 list-unsubscribe headers for a recovery email. Pure.
+ *
+ * `List-Unsubscribe` lets mail clients show their own unsubscribe control, and
+ * `List-Unsubscribe-Post` declares one-click support: the mailbox provider
+ * POSTs `List-Unsubscribe=One-Click` to the URL. RFC 8058 only allows the
+ * one-click form over HTTPS, so a plain-HTTP site gets the first header only.
+ * A URL carrying anything that could break out of the header line yields no
+ * headers at all.
+ *
+ * @param string $unsubscribe_url Signed unsubscribe URL.
+ * @return string[] Header lines without line endings.
+ */
+function wcr_list_unsubscribe_headers( $unsubscribe_url ) {
+	$url = trim( (string) $unsubscribe_url );
+
+	if ( '' === $url || preg_match( '/[\s<>"]/', $url ) ) {
+		return array();
+	}
+
+	$scheme = strtolower( (string) wp_parse_url( $url, PHP_URL_SCHEME ) );
+
+	if ( ! in_array( $scheme, array( 'http', 'https' ), true ) ) {
+		return array();
+	}
+
+	$headers = array( 'List-Unsubscribe: <' . $url . '>' );
+
+	if ( 'https' === $scheme ) {
+		$headers[] = 'List-Unsubscribe-Post: List-Unsubscribe=One-Click';
+	}
+
+	return $headers;
+}
+
+/**
  * Clamps an integer into an inclusive range.
  *
  * @param mixed $value Raw value.

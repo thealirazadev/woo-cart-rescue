@@ -43,6 +43,13 @@ class WCR_Email_Recovery extends WC_Email {
 	protected $merge_context = array();
 
 	/**
+	 * Signed unsubscribe URL for the current trigger, used for the list headers.
+	 *
+	 * @var string
+	 */
+	protected $unsubscribe_url = '';
+
+	/**
 	 * Constructor.
 	 *
 	 * @param int $step Step number 1..3.
@@ -125,7 +132,8 @@ class WCR_Email_Recovery extends WC_Email {
 			)
 		);
 
-		$this->recipient = $args['email'];
+		$this->recipient       = $args['email'];
+		$this->unsubscribe_url = (string) $args['unsubscribe_url'];
 
 		if ( ! $this->is_enabled() || ! is_email( $this->get_recipient() ) ) {
 			$this->restore_locale();
@@ -167,6 +175,30 @@ class WCR_Email_Recovery extends WC_Email {
 		$this->restore_locale();
 
 		return (bool) $result;
+	}
+
+	/**
+	 * Email headers with List-Unsubscribe and one-click List-Unsubscribe-Post added.
+	 *
+	 * Mailbox providers show their own unsubscribe control from these headers and
+	 * expect them on bulk and marketing mail; the one-click POST is handled by
+	 * the unsubscribe endpoint.
+	 *
+	 * @return string
+	 */
+	public function get_headers() {
+		$headers = (string) parent::get_headers();
+		$lines   = wcr_list_unsubscribe_headers( $this->unsubscribe_url );
+
+		if ( array() === $lines ) {
+			return $headers;
+		}
+
+		if ( '' !== $headers && "\n" !== substr( $headers, -1 ) ) {
+			$headers .= "\r\n";
+		}
+
+		return $headers . implode( "\r\n", $lines ) . "\r\n";
 	}
 
 	/**
@@ -240,8 +272,16 @@ class WCR_Email_Recovery extends WC_Email {
 	 * @return string
 	 */
 	protected function ensure_unsubscribe_footer( $content, $unsubscribe_url ) {
-		if ( '' === $unsubscribe_url || false !== strpos( $content, $unsubscribe_url ) ) {
+		if ( '' === $unsubscribe_url ) {
 			return $content;
+		}
+
+		// The HTML template prints the link through esc_url(), which encodes "&" as
+		// "&#038;", so look for both forms before deciding the link is missing.
+		foreach ( array( $unsubscribe_url, esc_url( $unsubscribe_url ) ) as $form ) {
+			if ( '' !== $form && false !== strpos( $content, $form ) ) {
+				return $content;
+			}
 		}
 
 		return $content . '<p style="font-size:12px;"><a href="' . esc_url( $unsubscribe_url ) . '">' . esc_html__( 'Unsubscribe from cart reminders', 'woo-cart-rescue' ) . '</a></p>';
