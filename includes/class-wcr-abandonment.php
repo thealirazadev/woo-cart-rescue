@@ -128,26 +128,8 @@ class WCR_Abandonment {
 	 * @return void
 	 */
 	protected function close( $cart, $status, $event ) {
-		global $wpdb;
-
-		$table = wcr_table( 'carts' );
-		$now   = wcr_now();
-
 		// Same guard as abandonment: concurrent activity on the row wins.
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted whitelisted table name; values are prepared.
-		$updated = $wpdb->query(
-			$wpdb->prepare(
-				"UPDATE {$table} SET status = %s, updated_at = %s WHERE id = %d AND status = 'active'",
-				$status,
-				$now,
-				absint( $cart->id )
-			)
-		);
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-
-		if ( $updated ) {
-			wcr_log_event( (int) $cart->id, null, $event, array( 'source' => 'sweep' ) );
-		}
+		wcr_close_cart( (int) $cart->id, $status, $event, 'sweep', array( 'active' ) );
 	}
 
 	/**
@@ -174,9 +156,9 @@ class WCR_Abandonment {
 	}
 
 	/**
-	 * Whether the customer placed any order after the cart was captured.
+	 * Whether the customer has made a real purchase since the cart was captured.
 	 *
-	 * Uses the CRUD order query so it works with HPOS.
+	 * Draft and unpaid orders do not count; see wcr_purchase_order_statuses().
 	 *
 	 * @param string $email     Customer email.
 	 * @param int    $user_id   User id, or 0.
@@ -184,21 +166,6 @@ class WCR_Abandonment {
 	 * @return bool
 	 */
 	protected function has_order_since( $email, $user_id, $since_gmt ) {
-		if ( ! function_exists( 'wc_get_orders' ) ) {
-			return false;
-		}
-
-		$since = (int) strtotime( $since_gmt . ' UTC' );
-
-		$orders = wc_get_orders(
-			array(
-				'limit'        => 1,
-				'return'       => 'ids',
-				'date_created' => '>=' . $since,
-				'customer'     => $user_id > 0 ? $user_id : $email,
-			)
-		);
-
-		return ! empty( $orders );
+		return wcr_customer_has_order_since( $email, $user_id, $since_gmt );
 	}
 }

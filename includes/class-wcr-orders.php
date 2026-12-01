@@ -20,7 +20,11 @@ class WCR_Orders {
 	 * @return void
 	 */
 	public function register() {
+		// Classic (shortcode) checkout passes the order id.
 		add_action( 'woocommerce_checkout_order_processed', array( $this, 'on_order_processed' ), 10, 1 );
+		// The Cart and Checkout blocks go through the Store API, which never fires the
+		// classic hook and passes the order object instead.
+		add_action( 'woocommerce_store_api_checkout_order_processed', array( $this, 'on_order_processed' ), 10, 1 );
 	}
 
 	/**
@@ -28,20 +32,20 @@ class WCR_Orders {
 	 *
 	 * The cart status is moved off abandoned before sends are cancelled so an
 	 * in-flight worker's recheck sees the completed state and does not mail.
+	 * Safe to run more than once for the same order: every transition is
+	 * conditional on an open cart status.
 	 *
-	 * @param int $order_id Order id.
+	 * @param int|WC_Order $order_or_id Order id (classic checkout) or order object (Store API).
 	 * @return void
 	 */
-	public function on_order_processed( $order_id ) {
-		if ( ! function_exists( 'wc_get_order' ) ) {
-			return;
-		}
-
-		$order = wc_get_order( $order_id );
+	public function on_order_processed( $order_or_id ) {
+		$order = $this->resolve_order( $order_or_id );
 
 		if ( ! $order ) {
 			return;
 		}
+
+		$order_id = (int) $order->get_id();
 
 		$recovery = $this->get_recovery_session();
 
@@ -69,6 +73,26 @@ class WCR_Orders {
 
 		wcr_cancel_pending_sends( (int) $cart->id );
 		$this->clear_recovery_session();
+	}
+
+	/**
+	 * Normalizes the hook argument to an order object.
+	 *
+	 * @param int|WC_Order $order_or_id Order id or order object.
+	 * @return WC_Order|null
+	 */
+	protected function resolve_order( $order_or_id ) {
+		if ( is_object( $order_or_id ) ) {
+			return ( $order_or_id instanceof WC_Order ) ? $order_or_id : null;
+		}
+
+		if ( ! function_exists( 'wc_get_order' ) ) {
+			return null;
+		}
+
+		$order = wc_get_order( absint( $order_or_id ) );
+
+		return ( $order instanceof WC_Order ) ? $order : null;
 	}
 
 	/**

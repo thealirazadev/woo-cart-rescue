@@ -24,10 +24,15 @@ bootstraps an orchestrator (`WCR_Plugin`) that wires the components below.
    `?wcr_action=restore&wcr_token=...` and `?wcr_action=unsubscribe&wcr_token=...`. Restore
    validates the token, rebuilds the cart, sets attribution session keys, and redirects to
    checkout. Unsubscribe verifies the signature only, cancels the sequence, and records an opt-out.
-6. Orders (`WCR_Orders`): on `woocommerce_checkout_order_processed`, finds the matching cart row
-   (by session key, then user id, then billing email), cancels all pending sends and scheduled
-   actions, and - if the attribution session keys are present and unexpired - marks the cart
-   `recovered` with the order id and total.
+6. Orders (`WCR_Orders`): on `woocommerce_checkout_order_processed` (classic checkout) and
+   `woocommerce_store_api_checkout_order_processed` (Cart and Checkout blocks), finds the matching
+   cart row (by session key, then user id, then billing email), cancels all pending sends and
+   scheduled actions, and - if the attribution session keys are present and unexpired - marks the
+   cart `recovered` with the order id and total. Orders that never reach either hook (wp-admin,
+   REST) are caught by the sweep and by the send-time recheck, which both close the cart when
+   `wcr_customer_has_order_since()` finds a purchase since capture. Only paid statuses plus
+   `on-hold` count as a purchase (filter: `wcr_purchase_order_statuses`); `checkout-draft`,
+   `pending`, and `failed` orders do not, because those shoppers are the ones to remind.
 7. Privacy (`WCR_Privacy`): a daily `wcr_retention_cleanup` action purges stale non-recovered data
    and anonymizes recovered rows; registers the personal-data exporter and eraser.
 8. Admin (`WCR_Admin`): a WooCommerce submenu page with a Settings tab (Settings API) and a
@@ -69,7 +74,7 @@ GET /?wcr_action=restore&wcr_token={token}
   -> WC session: wcr_recovery_cart_id, wcr_recovery_send_id, wcr_recovery_expires
   -> 302 to wc_get_checkout_url()
 
-woocommerce_checkout_order_processed
+woocommerce_checkout_order_processed | woocommerce_store_api_checkout_order_processed
   -> cancel pending sends + as_unschedule for the matching cart
   -> if session wcr_recovery_* present and now < wcr_recovery_expires:
        cart status 'recovered', recovered_order_id, recovered_total, recovered_at
@@ -82,8 +87,9 @@ restore click; pending sends cancelled, sequence later resumes at the first unse
 `abandoned|active -> recovered|completed` (order), `abandoned -> unsubscribed`, and the retention
 job maps non-recovered stale rows to deleted and recovered stale rows to `anonymized`. The sweep
 also closes an idle cart it can never mail: `active -> unsubscribed` for an opted-out address and
-`active -> completed` when the customer has ordered since the cart was created, so those rows do
-not stay at the head of every oldest-first batch. When a session with a `completed`, `recovered`
+`active -> completed` when the customer has made a purchase since the cart was created, so those
+rows do not stay at the head of every oldest-first batch; the send-time recheck applies the same
+purchase rule as `abandoned -> completed`. When a session with a `completed`, `recovered`
 or `anonymized` row builds a new cart, capture moves the old row to the archived key
 `{cart_key}#{id}` and inserts a fresh `active` row, because the session key (a logged-in
 customer's user id) never changes.

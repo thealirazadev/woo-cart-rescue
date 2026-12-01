@@ -120,3 +120,12 @@ if ( ! function_exists( 'update_option' ) ) {
 		return true;
 	}
 }
+
+if ( ! function_exists( 'wc_get_orders' ) ) {
+	// Records each query in $GLOBALS['wcr_test_order_queries'] and returns
+	// $GLOBALS['wcr_test_order_result'], so purchase detection can be unit tested.
+	function wc_get_orders( $args ) {
+		$GLOBALS['wcr_test_order_queries'][] = $args;
+		return isset( $GLOBALS['wcr_test_order_result'] ) ? $GLOBALS['wcr_test_order_result'] : array();
+	}
+}
