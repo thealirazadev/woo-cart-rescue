@@ -215,6 +215,7 @@ Indexes: UNIQUE `cart_key`; KEY `(status, last_activity_at)`; KEY `email`.
 | cart_id | BIGINT UNSIGNED NOT NULL | |
 | step | TINYINT UNSIGNED NOT NULL | 1..3 |
 | status | VARCHAR(20) NOT NULL DEFAULT 'scheduled' | scheduled, sending, sent, cancelled, failed |
+| attempts | SMALLINT UNSIGNED NOT NULL DEFAULT 0 | dispatch attempts that failed; reset when a step resumes (migration 3) |
 | token_hash | CHAR(64) NULL | sha256 hex of the full token; the token itself is never stored |
 | token_expires_at | DATETIME NULL | |
 | token_used_at | DATETIME NULL | single-use marker |

@@ -40,9 +40,20 @@ A worker claims a send with `UPDATE ... SET status = 'sending' WHERE id = %d AND
 the claim it rechecks, as late as possible, that the plugin is enabled, the cart is still
 `abandoned`, it still has an email, and that email is not opted out; otherwise the send is marked
 `cancelled`. The order-placed and unsubscribe paths change the cart status before they cancel
-pending sends, so a worker already past its claim sees the new status in its recheck and stops. A
-failed send is marked `failed` and not retried in a loop. Distributed locks or a queue broker were
-unnecessary given this pattern.
+pending sends, so a worker already past its claim sees the new status in its recheck and stops.
+Distributed locks or a queue broker were unnecessary given this pattern.
+
+A dispatch that fails is retried a bounded number of times rather than ending the sequence. The
+first version marked the send `failed` on the first mailer error, and because the cart stays
+`abandoned` the sweep never picks it up again, so one SMTP timeout or provider rate limit silently
+ended recovery for that cart. Now the worker puts the row back to `scheduled` with a conditional
+`UPDATE ... WHERE status = 'sending'` (so a concurrent cancel still wins), counts the try in an
+`attempts` column, and queues a new action 15 and then 60 minutes out; the third failure marks it
+`failed`. A step whose WooCommerce email is switched off cannot succeed on a retry and fails at
+once. The token from the failed try is dropped and the coupon minted for it is deleted, so a retry
+signs a fresh link and mints a fresh coupon instead of leaving undelivered coupons behind. Retrying
+inline with a sleep was rejected: it would hold an Action Scheduler worker for minutes and retry
+straight into the same outage.
 
 ## 5. Signed, hashed, single-use restore links
 
