@@ -42,32 +42,75 @@ class WCR_Endpoints {
 		if ( 'restore' === $action ) {
 			$this->handle_restore( $token );
 		} elseif ( 'unsubscribe' === $action ) {
-			$this->handle_unsubscribe( $token );
+			$this->render_unsubscribe_page( $this->process_unsubscribe( $token, $this->request_method() ), $token );
 		}
 	}
 
 	/**
-	 * Validates an unsubscribe token (signature only) and suppresses the sequence.
+	 * Returns the upper-case HTTP method of the current request.
 	 *
-	 * Idempotent: repeating it changes nothing and shows the same page.
-	 *
-	 * @param string $token Token string.
-	 * @return void
+	 * @return string
 	 */
-	protected function handle_unsubscribe( $token ) {
+	protected function request_method() {
+		$method = isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_key( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : '';
+
+		return '' !== $method ? strtoupper( $method ) : 'GET';
+	}
+
+	/**
+	 * Validates an unsubscribe token (signature only) and, on POST, suppresses the sequence.
+	 *
+	 * Only a POST changes state. Corporate link scanners and mail prefetchers
+	 * follow every link in an email with GET, so a state-changing GET would
+	 * unsubscribe shoppers who never clicked; a GET therefore only shows a
+	 * confirmation form. The POST comes either from that form or from the
+	 * mailbox provider's one-click unsubscribe (RFC 8058), which sends
+	 * `List-Unsubscribe=One-Click` to the same URL. The token stays in the
+	 * query string, so neither needs cookies or a nonce. Idempotent: repeating
+	 * the POST changes nothing and shows the same page.
+	 *
+	 * @param string $token  Token string.
+	 * @param string $method HTTP method of the request.
+	 * @return string One of invalid, confirm, or done.
+	 */
+	public function process_unsubscribe( $token, $method ) {
 		$result = WCR_Token::validate_unsubscribe( $token );
 
 		if ( ! $result['ok'] ) {
 			wcr_log( 'info', 'Unsubscribe rejected.', array( 'code' => $result['code'] ) );
-			$this->render_unsubscribe_page( false );
-			return;
+			return 'invalid';
+		}
+
+		if ( 'POST' !== strtoupper( (string) $method ) ) {
+			return $this->is_unsubscribed( $result['cart'] ) ? 'done' : 'confirm';
 		}
 
 		if ( $result['cart'] ) {
 			$this->apply_unsubscribe( $result['cart'] );
 		}
 
-		$this->render_unsubscribe_page( true );
+		return 'done';
+	}
+
+	/**
+	 * Whether there is nothing left to unsubscribe for this cart.
+	 *
+	 * True when the cart is gone (purged by retention), already unsubscribed,
+	 * or its address is already on the opt-out list.
+	 *
+	 * @param object|null $cart Cart row.
+	 * @return bool
+	 */
+	protected function is_unsubscribed( $cart ) {
+		if ( ! $cart ) {
+			return true;
+		}
+
+		if ( 'unsubscribed' === $cart->status ) {
+			return true;
+		}
+
+		return ! empty( $cart->email ) && wcr_is_opted_out( $cart->email );
 	}
 
 	/**
@@ -114,13 +157,16 @@ class WCR_Endpoints {
 	}
 
 	/**
-	 * Renders the standalone unsubscribe confirmation page and exits.
+	 * Renders the standalone unsubscribe page and exits.
 	 *
-	 * @param bool $valid Whether the token was valid.
+	 * @param string $state One of invalid, confirm, or done.
+	 * @param string $token Token string, posted back by the confirmation form.
 	 * @return void
 	 */
-	protected function render_unsubscribe_page( $valid ) {
-		$wcr_valid = (bool) $valid;
+	protected function render_unsubscribe_page( $state, $token ) {
+		$wcr_state       = in_array( $state, array( 'confirm', 'done' ), true ) ? $state : 'invalid';
+		$wcr_valid       = 'invalid' !== $wcr_state;
+		$wcr_confirm_url = ( 'confirm' === $wcr_state ) ? wcr_unsubscribe_url( $token ) : '';
 
 		status_header( 200 );
 		nocache_headers();

@@ -212,6 +212,100 @@ class WCR_Test_Sender extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Over a transport with normal header limits (SMTP here) the email carries
+	 * List-Unsubscribe and List-Unsubscribe-Post exactly as written, and exactly
+	 * one unsubscribe link in the body.
+	 *
+	 * The HTML template prints the link through esc_url(), which encodes "&"; the
+	 * footer fallback used to miss that and append a second link to every email.
+	 *
+	 * @return void
+	 */
+	public function test_recovery_email_has_list_unsubscribe_and_one_link() {
+		add_filter(
+			'home_url',
+			static function ( $url ) {
+				return set_url_scheme( $url, 'https' );
+			}
+		);
+		add_action(
+			'phpmailer_init',
+			static function ( $phpmailer ) {
+				$phpmailer->Mailer = 'smtp'; // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- PHPMailer property.
+			}
+		);
+
+		list( , $send_id ) = $this->seed( 'abandoned' );
+
+		( new WCR_Sender() )->handle( $send_id );
+
+		$this->assertSame( 1, $this->sent_count() );
+		$mail = $GLOBALS['phpmailer']->mock_sent[0];
+
+		$this->assertMatchesRegularExpression( '/^List-Unsubscribe: <https:[^>\s]*wcr_action=unsubscribe&wcr_token=[^>\s]+>\r?$/mi', $mail['header'] );
+		$this->assertMatchesRegularExpression( '/^List-Unsubscribe-Post: List-Unsubscribe=One-Click\r?$/mi', $mail['header'] );
+		$this->assertStringNotContainsString( '=?', $mail['header'] );
+		$this->assertSame( 1, substr_count( $mail['body'], 'wcr_action=unsubscribe' ) );
+	}
+
+	/**
+	 * PHP mail() limits header lines so tightly that PHPMailer would RFC 2047-encode
+	 * the List-Unsubscribe URL, which no mail client can follow. The headers are
+	 * left out rather than sent broken, and the body link still works.
+	 *
+	 * @return void
+	 */
+	public function test_list_unsubscribe_is_left_out_when_transport_would_encode_it() {
+		list( , $send_id ) = $this->seed( 'abandoned' );
+
+		( new WCR_Sender() )->handle( $send_id );
+
+		$this->assertSame( 1, $this->sent_count() );
+		$mail = $GLOBALS['phpmailer']->mock_sent[0];
+
+		$this->assertSame( 'mail', $GLOBALS['phpmailer']->Mailer );
+		$this->assertDoesNotMatchRegularExpression( '/^List-Unsubscribe/mi', $mail['header'] );
+		$this->assertStringNotContainsString( '=?us-ascii?', $mail['header'] );
+		$this->assertSame( 1, substr_count( $mail['body'], 'wcr_action=unsubscribe' ) );
+	}
+
+	/**
+	 * The header hook is scoped to the recovery email and does not touch other mail.
+	 *
+	 * @return void
+	 */
+	public function test_list_unsubscribe_hook_does_not_outlive_the_send() {
+		list( , $send_id ) = $this->seed( 'abandoned' );
+
+		( new WCR_Sender() )->handle( $send_id );
+
+		$this->assertFalse( $this->has_recovery_header_hook() );
+	}
+
+	/**
+	 * Whether a recovery email's header callback is still hooked into phpmailer_init.
+	 *
+	 * @return bool
+	 */
+	protected function has_recovery_header_hook() {
+		global $wp_filter;
+
+		if ( empty( $wp_filter['phpmailer_init'] ) ) {
+			return false;
+		}
+
+		foreach ( $wp_filter['phpmailer_init']->callbacks as $callbacks ) {
+			foreach ( $callbacks as $callback ) {
+				if ( is_array( $callback['function'] ) && $callback['function'][0] instanceof WCR_Email_Recovery && 'add_list_unsubscribe_headers' === $callback['function'][1] ) {
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * Running the same send twice produces exactly one email.
 	 *
 	 * @return void

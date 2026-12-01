@@ -43,6 +43,13 @@ class WCR_Email_Recovery extends WC_Email {
 	protected $merge_context = array();
 
 	/**
+	 * Signed unsubscribe URL for the current trigger, used for the list headers.
+	 *
+	 * @var string
+	 */
+	protected $unsubscribe_url = '';
+
+	/**
 	 * Constructor.
 	 *
 	 * @param int $step Step number 1..3.
@@ -125,7 +132,8 @@ class WCR_Email_Recovery extends WC_Email {
 			)
 		);
 
-		$this->recipient = $args['email'];
+		$this->recipient       = $args['email'];
+		$this->unsubscribe_url = (string) $args['unsubscribe_url'];
 
 		if ( ! $this->is_enabled() || ! is_email( $this->get_recipient() ) ) {
 			$this->restore_locale();
@@ -162,11 +170,64 @@ class WCR_Email_Recovery extends WC_Email {
 
 		$content = $this->ensure_unsubscribe_footer( $this->get_content(), (string) $args['unsubscribe_url'] );
 
-		$result = $this->send( $this->get_recipient(), $this->get_subject(), $content, $this->get_headers(), $this->get_attachments() );
+		add_action( 'phpmailer_init', array( $this, 'add_list_unsubscribe_headers' ), PHP_INT_MAX );
+
+		try {
+			$result = $this->send( $this->get_recipient(), $this->get_subject(), $content, $this->get_headers(), $this->get_attachments() );
+		} finally {
+			remove_action( 'phpmailer_init', array( $this, 'add_list_unsubscribe_headers' ), PHP_INT_MAX );
+		}
 
 		$this->restore_locale();
 
 		return (bool) $result;
+	}
+
+	/**
+	 * Adds List-Unsubscribe and one-click List-Unsubscribe-Post to the outgoing message.
+	 *
+	 * Mailbox providers show their own unsubscribe control from these headers and
+	 * expect them on bulk and marketing mail; the one-click POST is handled by
+	 * the unsubscribe endpoint.
+	 *
+	 * The headers are added on `phpmailer_init` at the latest priority, after any
+	 * SMTP plugin has picked the transport, and only when PHPMailer will emit the
+	 * value as written. PHPMailer RFC 2047-encodes any custom header longer than
+	 * the transport allows on one line (47 characters of value for PHP mail()),
+	 * and an encoded-word inside List-Unsubscribe is not a URL any mail client
+	 * will follow, so a header that would be encoded is left out instead.
+	 *
+	 * @param object $phpmailer PHPMailer instance about to send this email.
+	 * @return void
+	 */
+	public function add_list_unsubscribe_headers( $phpmailer ) {
+		if ( ! is_object( $phpmailer ) || ! method_exists( $phpmailer, 'addCustomHeader' ) || ! method_exists( $phpmailer, 'encodeHeader' ) ) {
+			return;
+		}
+
+		$lines = wcr_list_unsubscribe_headers( $this->unsubscribe_url );
+
+		if ( array() === $lines ) {
+			return;
+		}
+
+		$link_value = trim( substr( $lines[0], strlen( 'List-Unsubscribe:' ) ) );
+
+		if ( $phpmailer->encodeHeader( $link_value ) !== $link_value ) {
+			wcr_log(
+				'info',
+				'List-Unsubscribe header skipped: the mail transport would encode it.',
+				array(
+					'code'   => 'list_unsubscribe_encoded',
+					'mailer' => isset( $phpmailer->Mailer ) ? (string) $phpmailer->Mailer : '', // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- PHPMailer property.
+				)
+			);
+			return;
+		}
+
+		foreach ( $lines as $line ) {
+			$phpmailer->addCustomHeader( $line );
+		}
 	}
 
 	/**
@@ -240,8 +301,16 @@ class WCR_Email_Recovery extends WC_Email {
 	 * @return string
 	 */
 	protected function ensure_unsubscribe_footer( $content, $unsubscribe_url ) {
-		if ( '' === $unsubscribe_url || false !== strpos( $content, $unsubscribe_url ) ) {
+		if ( '' === $unsubscribe_url ) {
 			return $content;
+		}
+
+		// The HTML template prints the link through esc_url(), which encodes "&" as
+		// "&#038;", so look for both forms before deciding the link is missing.
+		foreach ( array( $unsubscribe_url, esc_url( $unsubscribe_url ) ) as $form ) {
+			if ( '' !== $form && false !== strpos( $content, $form ) ) {
+				return $content;
+			}
 		}
 
 		return $content . '<p style="font-size:12px;"><a href="' . esc_url( $unsubscribe_url ) . '">' . esc_html__( 'Unsubscribe from cart reminders', 'woo-cart-rescue' ) . '</a></p>';
