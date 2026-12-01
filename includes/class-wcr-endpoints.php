@@ -424,7 +424,57 @@ class WCR_Endpoints {
 			return;
 		}
 
+		if ( ! $this->coupon_allowed_for_session( $coupon ) ) {
+			return;
+		}
+
 		WC()->cart->apply_coupon( $code );
+	}
+
+	/**
+	 * Whether a recipient-locked coupon can apply in this session, priming it if so.
+	 *
+	 * Recovery coupons are restricted to the address the reminder went to, and
+	 * WooCommerce checks that against the signed-in user's address and the
+	 * cart's billing email. A guest opening the link in a fresh session has
+	 * neither yet, so WooCommerce would refuse the coupon. The link came out of
+	 * that inbox, so an empty billing email is filled with the recipient address,
+	 * which also pre-fills checkout. When the session already belongs to someone
+	 * else, the coupon is skipped silently, like an expired one.
+	 *
+	 * @param WC_Coupon $coupon Coupon about to be applied.
+	 * @return bool
+	 */
+	protected function coupon_allowed_for_session( $coupon ) {
+		$allowed = array_filter( array_map( 'strtolower', array_map( 'trim', (array) $coupon->get_email_restrictions() ) ) );
+
+		if ( empty( $allowed ) ) {
+			return true;
+		}
+
+		$customer = WC()->customer;
+		$known    = array_filter(
+			array_map(
+				'strtolower',
+				array(
+					(string) wp_get_current_user()->user_email,
+					$customer ? (string) $customer->get_billing_email() : '',
+				)
+			)
+		);
+
+		if ( array_intersect( $known, $allowed ) ) {
+			return true;
+		}
+
+		if ( ! empty( $known ) || ! $customer ) {
+			return false;
+		}
+
+		$customer->set_billing_email( reset( $allowed ) );
+		$customer->save();
+
+		return true;
 	}
 
 	/**

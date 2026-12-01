@@ -188,6 +188,17 @@ class WCR_Test_Settings extends TestCase {
 	}
 
 	/**
+	 * The coupon cooldown defaults to 30 days, allows 0 (off), and caps at 365.
+	 *
+	 * @return void
+	 */
+	public function test_coupon_cooldown_days_bounded() {
+		$this->assertSame( 30, wcr_sanitize_settings( array() )['coupon_cooldown_days'] );
+		$this->assertSame( 0, wcr_sanitize_settings( array( 'coupon_cooldown_days' => 0 ) )['coupon_cooldown_days'] );
+		$this->assertSame( 365, wcr_sanitize_settings( array( 'coupon_cooldown_days' => 5000 ) )['coupon_cooldown_days'] );
+	}
+
+	/**
 	 * Each step carries a sanitized coupon toggle.
 	 *
 	 * @return void
