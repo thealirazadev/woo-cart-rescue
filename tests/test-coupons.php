@@ -44,9 +44,11 @@ class WCR_Test_Coupons extends WP_UnitTestCase {
 	/**
 	 * Seeds an abandoned cart and a scheduled step-1 send; returns [cart_id, send_id].
 	 *
+	 * @param string $email   Cart email.
+	 * @param int    $user_id Cart user id, 0 for a guest.
 	 * @return array
 	 */
-	protected function seed() {
+	protected function seed( $email = 'shopper@example.com', $user_id = 0 ) {
 		global $wpdb;
 
 		$now = wcr_now();
@@ -55,7 +57,8 @@ class WCR_Test_Coupons extends WP_UnitTestCase {
 			wcr_table( 'carts' ),
 			array(
 				'cart_key'         => 'key-' . wp_generate_password( 8, false ),
-				'email'            => 'shopper@example.com',
+				'user_id'          => $user_id ? $user_id : null,
+				'email'            => $email,
 				'consent'          => 1,
 				'cart_contents'    => wp_json_encode(
 					array(
@@ -122,8 +125,8 @@ class WCR_Test_Coupons extends WP_UnitTestCase {
 	 * @return void
 	 */
 	public function test_coupon_is_unique_per_send() {
-		list( , $send_one ) = $this->seed();
-		list( , $send_two ) = $this->seed();
+		list( , $send_one ) = $this->seed( 'first@example.com' );
+		list( , $send_two ) = $this->seed( 'second@example.com' );
 
 		( new WCR_Sender() )->handle( $send_one );
 		( new WCR_Sender() )->handle( $send_two );
@@ -134,6 +137,122 @@ class WCR_Test_Coupons extends WP_UnitTestCase {
 		$this->assertNotEmpty( $code_one );
 		$this->assertNotEmpty( $code_two );
 		$this->assertNotSame( $code_one, $code_two );
+	}
+
+	/**
+	 * A generated coupon only works for the address the reminder went to.
+	 *
+	 * @return void
+	 */
+	public function test_coupon_is_locked_to_the_recipient() {
+		list( , $send_id ) = $this->seed( 'Shopper@Example.com' );
+
+		( new WCR_Sender() )->handle( $send_id );
+
+		$coupon = new WC_Coupon( wcr_get_send( $send_id )->coupon_code );
+		$this->assertSame( array( 'shopper@example.com' ), $coupon->get_email_restrictions() );
+	}
+
+	/**
+	 * A shopper who already got a coupon for one cart gets none for the next
+	 * within the cooldown, but the reminder itself still goes out.
+	 *
+	 * @return void
+	 */
+	public function test_second_cart_within_cooldown_gets_no_coupon() {
+		list( , $first )  = $this->seed( 'farmer@example.com' );
+		list( , $second ) = $this->seed( 'FARMER@example.com' );
+
+		( new WCR_Sender() )->handle( $first );
+		reset_phpmailer_instance();
+		( new WCR_Sender() )->handle( $second );
+
+		$this->assertNotEmpty( wcr_get_send( $first )->coupon_code );
+		$this->assertNull( wcr_get_send( $second )->coupon_code );
+		$this->assertSame( 'sent', wcr_get_send( $second )->status );
+		$this->assertCount( 1, $GLOBALS['phpmailer']->mock_sent );
+	}
+
+	/**
+	 * The cooldown also follows a signed-in account across email addresses.
+	 *
+	 * @return void
+	 */
+	public function test_cooldown_follows_the_user_account() {
+		$user_id = self::factory()->user->create();
+
+		list( , $first )  = $this->seed( 'old-address@example.com', $user_id );
+		list( , $second ) = $this->seed( 'new-address@example.com', $user_id );
+
+		( new WCR_Sender() )->handle( $first );
+		( new WCR_Sender() )->handle( $second );
+
+		$this->assertNotEmpty( wcr_get_send( $first )->coupon_code );
+		$this->assertNull( wcr_get_send( $second )->coupon_code );
+	}
+
+	/**
+	 * A coupon sent before the cooldown window does not block a new one.
+	 *
+	 * @return void
+	 */
+	public function test_coupon_outside_cooldown_does_not_block() {
+		global $wpdb;
+
+		list( , $first )  = $this->seed( 'returning@example.com' );
+		list( , $second ) = $this->seed( 'returning@example.com' );
+
+		( new WCR_Sender() )->handle( $first );
+		$wpdb->update( wcr_table( 'sends' ), array( 'sent_at' => gmdate( 'Y-m-d H:i:s', time() - ( 31 * DAY_IN_SECONDS ) ) ), array( 'id' => $first ) );
+
+		( new WCR_Sender() )->handle( $second );
+
+		$this->assertNotEmpty( wcr_get_send( $second )->coupon_code );
+	}
+
+	/**
+	 * A cooldown of 0 turns the check off.
+	 *
+	 * @return void
+	 */
+	public function test_zero_cooldown_allows_a_coupon_per_cart() {
+		$settings                         = get_option( 'wcr_settings' );
+		$settings['coupon_cooldown_days'] = 0;
+		update_option( 'wcr_settings', $settings );
+
+		list( , $first )  = $this->seed( 'twice@example.com' );
+		list( , $second ) = $this->seed( 'twice@example.com' );
+
+		( new WCR_Sender() )->handle( $first );
+		( new WCR_Sender() )->handle( $second );
+
+		$this->assertNotEmpty( wcr_get_send( $first )->coupon_code );
+		$this->assertNotEmpty( wcr_get_send( $second )->coupon_code );
+	}
+
+	/**
+	 * A coupon that never went out (failed send) does not start the cooldown.
+	 *
+	 * @return void
+	 */
+	public function test_undelivered_coupon_does_not_start_cooldown() {
+		global $wpdb;
+
+		list( , $first )  = $this->seed( 'unlucky@example.com' );
+		list( , $second ) = $this->seed( 'unlucky@example.com' );
+
+		$wpdb->update(
+			wcr_table( 'sends' ),
+			array(
+				'status'      => 'failed',
+				'coupon_code' => 'wcr-never-sent',
+			),
+			array( 'id' => $first )
+		);
+
+		( new WCR_Sender() )->handle( $second );
+
+		$this->assertNotEmpty( wcr_get_send( $second )->coupon_code );
 	}
 
 	/**
@@ -240,6 +359,54 @@ class WCR_Test_Coupons extends WP_UnitTestCase {
 
 		$wpdb->update( wcr_table( 'sends' ), array( 'coupon_code' => $code ), array( 'id' => $send_id ) );
 
+		$this->init_cart_with_product();
+
+		( new WCR_Endpoints() )->apply_recovery_coupon( wcr_get_send( $send_id ) );
+
+		$this->assertTrue( WC()->cart->has_discount( $code ) );
+		$this->assertSame( 'shopper@example.com', WC()->customer->get_billing_email() );
+	}
+
+	/**
+	 * A locked coupon is not applied in a session that belongs to someone else,
+	 * and the shopper sees no coupon error.
+	 *
+	 * @return void
+	 */
+	public function test_restore_skips_coupon_locked_to_another_shopper() {
+		global $wpdb;
+
+		list( , $send_id ) = $this->seed();
+		$code              = wcr_generate_recovery_coupon( $send_id, get_option( 'wcr_settings' ) );
+		$wpdb->update( wcr_table( 'sends' ), array( 'coupon_code' => $code ), array( 'id' => $send_id ) );
+
+		$this->init_cart_with_product();
+		WC()->customer->set_billing_email( 'someone-else@example.com' );
+		wc_clear_notices();
+
+		( new WCR_Endpoints() )->apply_recovery_coupon( wcr_get_send( $send_id ) );
+
+		$this->assertFalse( WC()->cart->has_discount( $code ) );
+		$this->assertSame( 'someone-else@example.com', WC()->customer->get_billing_email() );
+		$this->assertSame( 0, wc_notice_count( 'error' ) );
+	}
+
+	/**
+	 * A signed-in recipient gets the coupon applied through their account address.
+	 *
+	 * @return void
+	 */
+	public function test_restore_applies_coupon_for_signed_in_recipient() {
+		global $wpdb;
+
+		$user_id = self::factory()->user->create( array( 'user_email' => 'member@example.com' ) );
+		wp_set_current_user( $user_id );
+
+		list( , $send_id ) = $this->seed( 'member@example.com', $user_id );
+		$code              = wcr_generate_recovery_coupon( $send_id, get_option( 'wcr_settings' ) );
+		$wpdb->update( wcr_table( 'sends' ), array( 'coupon_code' => $code ), array( 'id' => $send_id ) );
+
+		WC()->customer = new WC_Customer( $user_id, true );
 		$this->init_cart_with_product();
 
 		( new WCR_Endpoints() )->apply_recovery_coupon( wcr_get_send( $send_id ) );

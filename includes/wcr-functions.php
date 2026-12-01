@@ -71,6 +71,7 @@ function wcr_default_settings() {
 		'coupon_type'          => 'percent',
 		'coupon_amount'        => 10.0,
 		'coupon_validity_days' => 7,
+		'coupon_cooldown_days' => 30,
 	);
 }
 
@@ -548,11 +549,65 @@ function wcr_get_send( $send_id ) {
 }
 
 /**
+ * Whether the shopper behind a cart was already sent a recovery coupon lately.
+ *
+ * Matches on the cart's email address, and on its user account when it has
+ * one, across every other cart. Without this a shopper can farm discounts by
+ * abandoning a fresh cart (a new session, device, or guest checkout) each time
+ * a code is used up. Only sends that actually went out count, so a send that
+ * failed or stalled never blocks a later coupon. The lookback is bounded in
+ * practice by the retention window, after which cart rows are purged or
+ * anonymized.
+ *
+ * @param object $cart Cart row with id, email, and user_id.
+ * @param int    $days Lookback window in days; 0 or less disables the check.
+ * @return bool
+ */
+function wcr_recipient_had_recent_coupon( $cart, $days ) {
+	global $wpdb;
+
+	$days  = (int) $days;
+	$email = isset( $cart->email ) ? trim( (string) $cart->email ) : '';
+
+	if ( $days <= 0 || '' === $email ) {
+		return false;
+	}
+
+	$sends   = wcr_table( 'sends' );
+	$carts   = wcr_table( 'carts' );
+	$user_id = isset( $cart->user_id ) ? absint( $cart->user_id ) : 0;
+	$since   = gmdate( 'Y-m-d H:i:s', time() - ( $days * DAY_IN_SECONDS ) );
+
+	// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted whitelisted table names; values are prepared.
+	$found = $wpdb->get_var(
+		$wpdb->prepare(
+			"SELECT 1 FROM {$sends} s INNER JOIN {$carts} c ON c.id = s.cart_id
+			WHERE s.cart_id <> %d AND s.status = 'sent' AND s.coupon_code IS NOT NULL AND s.sent_at >= %s
+			AND ( c.email = %s OR ( %d > 0 AND c.user_id = %d ) )
+			LIMIT 1",
+			absint( $cart->id ),
+			$since,
+			$email,
+			$user_id,
+			$user_id
+		)
+	);
+	// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+	return null !== $found;
+}
+
+/**
  * Creates a unique, single-use, expiring WooCommerce coupon for a send.
  *
  * The generated coupon carries the configured discount, a usage limit of one,
  * and an expiry set from the validity window. It is tagged with the
  * `_wcr_auto_generated` meta so the retention cleanup can find and delete it.
+ *
+ * It is also locked to the address the reminder goes to, so a code that gets
+ * forwarded or posted to a coupon site is useless to anyone else, and no
+ * coupon is minted when that shopper already got one for another cart within
+ * the cooldown window: the email still goes out, without a discount.
  *
  * @param int   $send_id  Send row id, stored on the coupon for auditing.
  * @param array $settings Plugin settings supplying type, amount, and validity.
@@ -568,6 +623,21 @@ function wcr_generate_recovery_coupon( $send_id, $settings ) {
 	$amount = isset( $settings['coupon_amount'] ) ? (float) $settings['coupon_amount'] : 0.0;
 
 	if ( $amount <= 0 ) {
+		return '';
+	}
+
+	$send = wcr_get_send( $send_id );
+	$cart = $send ? wcr_get_cart( (int) $send->cart_id ) : null;
+
+	if ( $cart && empty( $cart->email ) ) {
+		$cart = null;
+	}
+
+	$defaults = wcr_default_settings();
+	$cooldown = wcr_clamp( isset( $settings['coupon_cooldown_days'] ) ? $settings['coupon_cooldown_days'] : $defaults['coupon_cooldown_days'], 0, 365 );
+
+	if ( $cart && wcr_recipient_had_recent_coupon( $cart, $cooldown ) ) {
+		wcr_log( 'info', 'Skipped a recovery coupon: this shopper already received one within the cooldown window.', array( 'send_id' => absint( $send_id ) ) );
 		return '';
 	}
 
@@ -588,6 +658,11 @@ function wcr_generate_recovery_coupon( $send_id, $settings ) {
 		$coupon->set_discount_type( $discount_type );
 		$coupon->set_amount( $amount );
 		$coupon->set_usage_limit( 1 );
+
+		if ( $cart ) {
+			$coupon->set_email_restrictions( array( strtolower( trim( (string) $cart->email ) ) ) );
+		}
+
 		$coupon->set_date_expires( $expires );
 		$coupon->set_description( __( 'Auto-generated abandoned cart recovery coupon.', 'woo-cart-rescue' ) );
 		$coupon->update_meta_data( '_wcr_auto_generated', 'yes' );
@@ -755,6 +830,9 @@ function wcr_sanitize_settings( $input ) {
 
 	$validity                      = isset( $input['coupon_validity_days'] ) ? absint( $input['coupon_validity_days'] ) : (int) $current['coupon_validity_days'];
 	$clean['coupon_validity_days'] = wcr_clamp( $validity, 1, 365 );
+
+	$cooldown                      = isset( $input['coupon_cooldown_days'] ) ? absint( $input['coupon_cooldown_days'] ) : (int) $current['coupon_cooldown_days'];
+	$clean['coupon_cooldown_days'] = wcr_clamp( $cooldown, 0, 365 );
 
 	$step_defaults  = wcr_step_defaults();
 	$clean['steps'] = array();

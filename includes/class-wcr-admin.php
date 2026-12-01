@@ -129,6 +129,7 @@ class WCR_Admin {
 		add_settings_field( 'wcr_coupon_type', __( 'Discount type', 'woo-cart-rescue' ), array( $this, 'field_coupon_type' ), self::PAGE_SECTION, 'wcr_coupons', array( 'label_for' => 'wcr_coupon_type' ) );
 		add_settings_field( 'wcr_coupon_amount', __( 'Discount amount', 'woo-cart-rescue' ), array( $this, 'field_coupon_amount' ), self::PAGE_SECTION, 'wcr_coupons', array( 'label_for' => 'wcr_coupon_amount' ) );
 		add_settings_field( 'wcr_coupon_validity_days', __( 'Coupon validity (days)', 'woo-cart-rescue' ), array( $this, 'field_coupon_validity_days' ), self::PAGE_SECTION, 'wcr_coupons', array( 'label_for' => 'wcr_coupon_validity_days' ) );
+		add_settings_field( 'wcr_coupon_cooldown_days', __( 'Coupon cooldown (days)', 'woo-cart-rescue' ), array( $this, 'field_coupon_cooldown_days' ), self::PAGE_SECTION, 'wcr_coupons', array( 'label_for' => 'wcr_coupon_cooldown_days' ) );
 	}
 
 	/**
@@ -320,6 +321,19 @@ class WCR_Admin {
 		?>
 		<input type="number" id="wcr_coupon_validity_days" name="wcr_settings[coupon_validity_days]" min="1" max="365" step="1" value="<?php echo esc_attr( (string) $settings['coupon_validity_days'] ); ?>" aria-describedby="wcr_coupon_validity_days_description" />
 		<p class="description" id="wcr_coupon_validity_days_description"><?php esc_html_e( 'How long each generated coupon stays valid after it is sent (1 to 365 days).', 'woo-cart-rescue' ); ?></p>
+		<?php
+	}
+
+	/**
+	 * Renders the coupon-cooldown field.
+	 *
+	 * @return void
+	 */
+	public function field_coupon_cooldown_days() {
+		$settings = wcr_get_settings();
+		?>
+		<input type="number" id="wcr_coupon_cooldown_days" name="wcr_settings[coupon_cooldown_days]" min="0" max="365" step="1" value="<?php echo esc_attr( (string) $settings['coupon_cooldown_days'] ); ?>" aria-describedby="wcr_coupon_cooldown_days_description" />
+		<p class="description" id="wcr_coupon_cooldown_days_description"><?php esc_html_e( 'After a shopper is sent a coupon, reminders for their other carts go out without one for this many days, so abandoning a new cart does not earn another discount. 0 turns the cooldown off. Every coupon is also locked to the email address it was sent to.', 'woo-cart-rescue' ); ?></p>
 		<?php
 	}
 
