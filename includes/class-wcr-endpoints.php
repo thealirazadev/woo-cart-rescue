@@ -176,7 +176,7 @@ class WCR_Endpoints {
 	}
 
 	/**
-	 * Validates a restore token, rebuilds the cart, and redirects to checkout.
+	 * Routes a restore request: confirmation page, restore, or generic rejection.
 	 *
 	 * Every failure mode produces the same generic notice and a log line.
 	 *
@@ -184,17 +184,62 @@ class WCR_Endpoints {
 	 * @return void
 	 */
 	protected function handle_restore( $token ) {
+		$result = $this->process_restore( $token, $this->restore_request_method() );
+
+		if ( 'confirm' === $result['state'] ) {
+			$this->render_restore_page( $token );
+			return;
+		}
+
+		if ( 'restored' !== $result['state'] ) {
+			$this->reject_restore( $result['code'] );
+			return;
+		}
+
+		if ( function_exists( 'wc_add_notice' ) ) {
+			wc_add_notice( __( 'We saved your cart. You can finish checking out below.', 'woo-cart-rescue' ), 'notice' );
+		}
+
+		wp_safe_redirect( wc_get_checkout_url() );
+		exit;
+	}
+
+	/**
+	 * Validates a restore token and, on POST, claims it and rebuilds the cart.
+	 *
+	 * Only a POST spends the single-use token. Corporate link scanners and mail
+	 * prefetchers (Safe Links, Mimecast, Proofpoint) follow every link in an
+	 * email with GET or HEAD before the shopper sees it; when a GET claimed the
+	 * token, the scanner used it up, rebuilt the cart into its own throwaway
+	 * session, reactivated the cart and logged a false restore, and the
+	 * shopper's real click then failed. A GET or HEAD therefore only validates
+	 * the token and asks for a confirmation that a scanner does not submit.
+	 *
+	 * @param string $token  Token string.
+	 * @param string $method HTTP method of the request.
+	 * @return array{state:string,code:string} State is one of invalid, confirm, or restored; code is log-only.
+	 */
+	public function process_restore( $token, $method ) {
 		$result = WCR_Token::validate_restore( $token );
 
 		if ( ! $result['ok'] ) {
-			$this->reject_restore( $result['code'] );
-			return;
+			return array(
+				'state' => 'invalid',
+				'code'  => $result['code'],
+			);
+		}
+
+		if ( 'POST' !== strtoupper( (string) $method ) ) {
+			return array(
+				'state' => 'confirm',
+				'code'  => '',
+			);
 		}
 
 		$send = $result['send'];
 		$cart = $result['cart'];
 
-		// Single-use: claim the token atomically so a second click fails.
+		// Single-use: claim the token atomically so a second submit fails.
 		global $wpdb;
 
 		$table = wcr_table( 'sends' );
@@ -207,8 +252,10 @@ class WCR_Endpoints {
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		if ( ! $claimed ) {
-			$this->reject_restore( 'already_used' );
-			return;
+			return array(
+				'state' => 'invalid',
+				'code'  => 'already_used',
+			);
 		}
 
 		$this->rebuild_cart( $cart );
@@ -218,11 +265,51 @@ class WCR_Endpoints {
 
 		wcr_log_event( (int) $cart->id, (int) $send->id, 'restore_used' );
 
-		if ( function_exists( 'wc_add_notice' ) ) {
-			wc_add_notice( __( 'We saved your cart. You can finish checking out below.', 'woo-cart-rescue' ), 'notice' );
+		return array(
+			'state' => 'restored',
+			'code'  => '',
+		);
+	}
+
+	/**
+	 * Returns the upper-case HTTP method of the current restore request.
+	 *
+	 * @return string
+	 */
+	protected function restore_request_method() {
+		$method = isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_key( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : '';
+
+		return '' !== $method ? strtoupper( $method ) : 'GET';
+	}
+
+	/**
+	 * Renders the restore confirmation page and exits.
+	 *
+	 * The page holds a single button that POSTs back to the same signed URL, so
+	 * the token stays in the query string and no cookie or nonce is needed.
+	 *
+	 * @param string $token Token string.
+	 * @return void
+	 */
+	protected function render_restore_page( $token ) {
+		$wcr_restore_url = add_query_arg(
+			array(
+				'wcr_action' => 'restore',
+				'wcr_token'  => rawurlencode( (string) $token ),
+			),
+			home_url( '/' )
+		);
+
+		// The page is per-token; keep full-page caches and search engines away from it.
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true );
 		}
 
-		wp_safe_redirect( wc_get_checkout_url() );
+		status_header( 200 );
+		nocache_headers();
+		header( 'X-Robots-Tag: noindex, nofollow' );
+
+		include WCR_PATH . 'templates/restore-confirm.php';
 		exit;
 	}
 

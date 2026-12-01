@@ -51,6 +51,12 @@ WooCommerce email base) rather than shipping a custom design system.
   components, one notice per outcome.
 - Unsubscribe confirmation page: theme header/footer, one h1, one sentence, a "Return to shop"
   link. Same shell for the invalid-link variant.
+- Restore confirmation page (a valid restore link opened with GET): the same shell, one h1, one
+  sentence, and one primary "Restore my cart" button that POSTs back to the link, then a
+  "Return to shop" link. The extra click is deliberate: it is what keeps mail link scanners from
+  spending the single-use token before the shopper arrives. No auto-submit script, since
+  sandboxing scanners execute JavaScript. An invalid link skips the page and shows the usual
+  notice.
 
 ## Accessibility baseline
 
