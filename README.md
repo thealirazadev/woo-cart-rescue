@@ -67,9 +67,12 @@ why. The full list, including the edge cases and bugs found along the way, is in
 A guest cart is only stored after the shopper enters an email and ticks an unchecked-by-default
 consent box at checkout; the browser posts both to an AJAX endpoint that re-validates the nonce,
 the email, and `consent === "1"` server-side before writing anything. Logged-in customers are
-captured on cart activity under the existing account relationship. Rejected: silently capturing any
-email typed into the checkout field. That would store personal data without a lawful basis and is
-exactly the pattern this plugin exists to avoid.
+captured on cart activity under the existing account relationship. Both checkouts are covered: the
+classic shortcode checkout renders the box after the billing fields, and the Checkout block
+(WooCommerce 8.9+) gets the same optional, unchecked box in its contact section through the
+additional checkout fields API, read from the block's data stores and posted to the same endpoint.
+Rejected: silently capturing any email typed into the checkout field. That would store personal
+data without a lawful basis and is exactly the pattern this plugin exists to avoid.
 
 ### No open or click tracking pixels
 
