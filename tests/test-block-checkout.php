@@ -51,7 +51,8 @@ class WCR_Test_Block_Checkout extends WP_UnitTestCase {
 	}
 
 	/**
-	 * The consent checkbox is registered with the Checkout block field API.
+	 * The consent checkbox is registered with the Checkout block field API, and
+	 * registering it again is harmless.
 	 *
 	 * @return void
 	 */
@@ -60,6 +61,8 @@ class WCR_Test_Block_Checkout extends WP_UnitTestCase {
 			$this->markTestSkipped( 'The additional checkout fields API needs WooCommerce 8.9 or later.' );
 		}
 
+		// The plugin already registered the field on woocommerce_init; a second
+		// call must be a no-op, not a "field already registered" notice.
 		( new WCR_Capture() )->register_block_consent_field();
 
 		$fields = Automattic\WooCommerce\Blocks\Package::container()
@@ -91,7 +94,14 @@ class WCR_Test_Block_Checkout extends WP_UnitTestCase {
 
 		$this->assertTrue( wp_script_is( 'wcr-checkout-capture-blocks', 'enqueued' ) );
 		$this->assertFalse( wp_script_is( 'wcr-checkout-capture', 'enqueued' ) );
-		$this->assertStringContainsString( WCR_Capture::BLOCK_CONSENT_FIELD, (string) wp_scripts()->get_data( 'wcr-checkout-capture-blocks', 'data' ) );
+
+		// wp_localize_script() JSON-encodes the config with escaped slashes
+		// ("woo-cart-rescue\/consent"), so decode it instead of matching raw text.
+		$data = (string) wp_scripts()->get_data( 'wcr-checkout-capture-blocks', 'data' );
+		$this->assertSame( 1, preg_match( '/^var wcrCapture = (\{.*\});$/s', $data, $matches ) );
+
+		$config = json_decode( $matches[1], true );
+		$this->assertSame( WCR_Capture::BLOCK_CONSENT_FIELD, $config['fieldId'] );
 	}
 
 	/**

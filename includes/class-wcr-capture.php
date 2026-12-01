@@ -169,23 +169,53 @@ class WCR_Capture {
 			return;
 		}
 
+		// Registering an id twice raises a doing-it-wrong notice, so a second call
+		// (another instance, or a re-run of register()) must be a no-op.
+		if ( $this->is_block_consent_field_registered() ) {
+			return;
+		}
+
 		$label = $this->consent_label( $settings );
 
-		$registered = woocommerce_register_additional_checkout_field(
-			array(
-				'id'            => self::BLOCK_CONSENT_FIELD,
-				'label'         => $label,
-				// Shown when the field is optional; without it WooCommerce appends "(optional)".
-				'optionalLabel' => $label,
-				'location'      => 'contact',
-				'type'          => 'checkbox',
-				'required'      => false,
-			)
-		);
-
-		if ( is_wp_error( $registered ) ) {
-			wcr_log( 'error', 'Failed to register the Checkout block consent field.', array( 'code' => $registered->get_error_code() ) );
+		// WooCommerce throws when the field service rejects the options. This runs
+		// on woocommerce_init, so an uncaught exception would take the site down.
+		try {
+			woocommerce_register_additional_checkout_field(
+				array(
+					'id'            => self::BLOCK_CONSENT_FIELD,
+					'label'         => $label,
+					// Shown when the field is optional; without it WooCommerce appends "(optional)".
+					'optionalLabel' => $label,
+					'location'      => 'contact',
+					'type'          => 'checkbox',
+					'required'      => false,
+				)
+			);
+		} catch ( \Exception $e ) {
+			wcr_log( 'error', 'Failed to register the Checkout block consent field.', array( 'code' => 'block_field_rejected' ) );
 		}
+	}
+
+	/**
+	 * Whether the Checkout block field service already holds the consent field.
+	 *
+	 * @return bool
+	 */
+	protected function is_block_consent_field_registered() {
+		$package = 'Automattic\WooCommerce\Blocks\Package';
+		$service = 'Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields';
+
+		if ( ! did_action( 'woocommerce_blocks_loaded' ) || ! class_exists( $package ) || ! class_exists( $service ) ) {
+			return false;
+		}
+
+		try {
+			$fields = $package::container()->get( $service );
+		} catch ( \Exception $e ) {
+			return false;
+		}
+
+		return is_object( $fields ) && method_exists( $fields, 'is_field' ) && $fields->is_field( self::BLOCK_CONSENT_FIELD );
 	}
 
 	/**
