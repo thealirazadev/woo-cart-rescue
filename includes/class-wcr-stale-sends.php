@@ -73,7 +73,7 @@ class WCR_Stale_Sends {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted whitelisted table name; values are prepared.
 		$stale = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT id, cart_id, step FROM {$table} WHERE status = 'sending' AND updated_at < %s ORDER BY updated_at ASC LIMIT %d",
+				"SELECT id, cart_id, step, coupon_code FROM {$table} WHERE status = 'sending' AND updated_at < %s ORDER BY updated_at ASC LIMIT %d",
 				$cutoff,
 				self::BATCH
 			)
@@ -88,7 +88,12 @@ class WCR_Stale_Sends {
 	/**
 	 * Releases one stale send and requeues it when it is still worth sending.
 	 *
-	 * @param object $send   Send row with id, cart_id, and step.
+	 * The coupon minted for the stalled attempt is voided either way. The sender
+	 * creates the coupon and stores its code before it dispatches, so a crash in
+	 * the mailer leaves a live single-use discount that no email ever carried,
+	 * and a requeued send mints a fresh one, which would orphan the first.
+	 *
+	 * @param object $send   Send row with id, cart_id, step, and coupon_code.
 	 * @param string $cutoff UTC datetime the row must still be older than.
 	 * @return void
 	 */
@@ -104,7 +109,7 @@ class WCR_Stale_Sends {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted whitelisted table name; values are prepared.
 		$released = $wpdb->query(
 			$wpdb->prepare(
-				"UPDATE {$table} SET status = 'failed', updated_at = %s WHERE id = %d AND status = 'sending' AND updated_at < %s",
+				"UPDATE {$table} SET status = 'failed', coupon_code = NULL, updated_at = %s WHERE id = %d AND status = 'sending' AND updated_at < %s",
 				wcr_now(),
 				$send_id,
 				$cutoff
@@ -116,8 +121,9 @@ class WCR_Stale_Sends {
 			return;
 		}
 
-		$prior = $this->stall_count( $cart_id, $send_id );
-		$cart  = wcr_get_cart( $cart_id );
+		$voided = $this->void_coupon( isset( $send->coupon_code ) ? (string) $send->coupon_code : '', $send_id );
+		$prior  = $this->stall_count( $cart_id, $send_id );
+		$cart   = wcr_get_cart( $cart_id );
 
 		$requeue = self::should_requeue(
 			$prior,
@@ -130,8 +136,9 @@ class WCR_Stale_Sends {
 			$send_id,
 			'send_stalled',
 			array(
-				'step'     => absint( $send->step ),
-				'requeued' => $requeue ? 1 : 0,
+				'step'          => absint( $send->step ),
+				'requeued'      => $requeue ? 1 : 0,
+				'coupon_voided' => $voided ? 1 : 0,
 			)
 		);
 
@@ -168,6 +175,42 @@ class WCR_Stale_Sends {
 
 		// The send-time recheck would cancel anything else, so do not bother queueing it.
 		return 'abandoned' === $cart_status && (bool) $mailable;
+	}
+
+	/**
+	 * Deletes the coupon minted for a stalled send, if it was never redeemed.
+	 *
+	 * Only a coupon this plugin generated for this very send is touched, so a
+	 * code that was reused or edited by hand is left alone. A coupon that has
+	 * already been used is kept: the email evidently went out, and deleting it
+	 * would only strip the code from the order's history.
+	 *
+	 * @param string $code    Coupon code stored on the send row, may be empty.
+	 * @param int    $send_id Send row id.
+	 * @return bool Whether a coupon was deleted.
+	 */
+	protected function void_coupon( $code, $send_id ) {
+		if ( '' === $code || ! function_exists( 'wc_get_coupon_id_by_code' ) || ! class_exists( 'WC_Coupon' ) ) {
+			return false;
+		}
+
+		$coupon_id = wc_get_coupon_id_by_code( $code );
+
+		if ( ! $coupon_id ) {
+			return false;
+		}
+
+		$coupon = new WC_Coupon( $coupon_id );
+
+		if ( 'yes' !== $coupon->get_meta( '_wcr_auto_generated' ) || absint( $coupon->get_meta( '_wcr_send_id' ) ) !== absint( $send_id ) ) {
+			return false;
+		}
+
+		if ( $coupon->get_usage_count() > 0 ) {
+			return false;
+		}
+
+		return (bool) $coupon->delete( true );
 	}
 
 	/**
