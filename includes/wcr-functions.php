@@ -71,6 +71,7 @@ function wcr_default_settings() {
 		'coupon_type'          => 'percent',
 		'coupon_amount'        => 10.0,
 		'coupon_validity_days' => 7,
+		'coupon_cooldown_days' => 30,
 	);
 }
 
@@ -311,10 +312,11 @@ function wcr_enqueue_send( $cart_id, $step, $scheduled_for ) {
 				'token_expires_at' => null,
 				'token_used_at'    => null,
 				'sent_at'          => null,
+				'attempts'         => 0,
 				'updated_at'       => $now,
 			),
 			array( 'id' => absint( $existing->id ) ),
-			array( '%s', '%s', '%s', '%s', '%s', '%s', '%s' ),
+			array( '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%s' ),
 			array( '%d' )
 		);
 
@@ -485,6 +487,141 @@ function wcr_is_opted_out( $email ) {
 }
 
 /**
+ * Returns the order statuses that count as a real purchase.
+ *
+ * Only these suppress or close a recovery sequence. A block checkout creates a
+ * `checkout-draft` order as soon as the shopper reaches checkout, and a
+ * redirect gateway leaves an unpaid `pending` order behind; neither is a
+ * purchase, and both are exactly the carts the sequence exists to recover.
+ * Defaults to WooCommerce's paid statuses plus `on-hold` (offline payments
+ * awaiting confirmation). Filterable through `wcr_purchase_order_statuses`.
+ *
+ * @return string[] Status slugs without the `wc-` prefix.
+ */
+function wcr_purchase_order_statuses() {
+	$statuses   = function_exists( 'wc_get_is_paid_statuses' ) ? (array) wc_get_is_paid_statuses() : array( 'processing', 'completed' );
+	$statuses[] = 'on-hold';
+
+	/**
+	 * Filters the order statuses that count as a purchase for recovery suppression.
+	 *
+	 * @param string[] $statuses Status slugs without the `wc-` prefix.
+	 */
+	$statuses = (array) apply_filters( 'wcr_purchase_order_statuses', $statuses );
+
+	$clean = array();
+
+	foreach ( $statuses as $status ) {
+		$status = sanitize_key( (string) preg_replace( '/^wc-/', '', (string) $status ) );
+
+		if ( '' !== $status ) {
+			$clean[ $status ] = true;
+		}
+	}
+
+	return array_keys( $clean );
+}
+
+/**
+ * Whether a customer has placed a real purchase since a point in time.
+ *
+ * Matches on the user id and the email together, so a logged-in customer who
+ * also checked out as a guest is still found. Uses the CRUD order query, so it
+ * works with both HPOS and the posts store. Only statuses from
+ * wcr_purchase_order_statuses() count.
+ *
+ * @param string $email     Customer email, or empty.
+ * @param int    $user_id   User id, or 0 for guests.
+ * @param string $since_gmt UTC MySQL datetime; orders created at or after it count.
+ * @return bool
+ */
+function wcr_customer_has_order_since( $email, $user_id, $since_gmt ) {
+	if ( ! function_exists( 'wc_get_orders' ) ) {
+		return false;
+	}
+
+	$customers = array();
+	$user_id   = absint( $user_id );
+	$email     = trim( (string) $email );
+
+	if ( $user_id > 0 ) {
+		$customers[] = $user_id;
+	}
+
+	if ( '' !== $email ) {
+		$customers[] = $email;
+	}
+
+	$since    = ( '' !== trim( (string) $since_gmt ) ) ? strtotime( $since_gmt . ' UTC' ) : false;
+	$statuses = wcr_purchase_order_statuses();
+
+	if ( array() === $customers || false === $since || array() === $statuses ) {
+		return false;
+	}
+
+	$orders = wc_get_orders(
+		array(
+			'type'         => 'shop_order',
+			'limit'        => 1,
+			'return'       => 'ids',
+			'status'       => $statuses,
+			'date_created' => '>=' . $since,
+			'customer'     => $customers,
+		)
+	);
+
+	return ! empty( $orders );
+}
+
+/**
+ * Moves an open cart to a terminal status and cancels its pending sends.
+ *
+ * The transition is a conditional update on the expected current statuses, so
+ * concurrent activity on the row wins and a cart is never closed twice. The
+ * status changes before sends are cancelled, so an in-flight worker's recheck
+ * sees the closed cart and stops.
+ *
+ * @param int      $cart_id Cart row id.
+ * @param string   $status  Terminal status: completed or unsubscribed.
+ * @param string   $event   Event type to record when the cart was closed.
+ * @param string   $source  Which path closed it, recorded on the event.
+ * @param string[] $from    Statuses the cart may be closed from: active and/or abandoned.
+ * @return bool Whether this call closed the cart.
+ */
+function wcr_close_cart( $cart_id, $status, $event, $source, $from = array( 'active' ) ) {
+	global $wpdb;
+
+	$table   = wcr_table( 'carts' );
+	$cart_id = absint( $cart_id );
+	$from    = array_values( array_intersect( (array) $from, array( 'active', 'abandoned' ) ) );
+
+	if ( '' === $table || 0 === $cart_id || array() === $from ) {
+		return false;
+	}
+
+	$now          = wcr_now();
+	$placeholders = implode( ', ', array_fill( 0, count( $from ), '%s' ) );
+
+	// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Trusted whitelisted table name; values are prepared.
+	$updated = $wpdb->query(
+		$wpdb->prepare(
+			"UPDATE {$table} SET status = %s, updated_at = %s WHERE id = %d AND status IN ({$placeholders})",
+			array_merge( array( (string) $status, $now, $cart_id ), $from )
+		)
+	);
+	// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+
+	if ( ! $updated ) {
+		return false;
+	}
+
+	wcr_log_event( $cart_id, null, (string) $event, array( 'source' => (string) $source ) );
+	wcr_cancel_pending_sends( $cart_id );
+
+	return true;
+}
+
+/**
  * Loads a cart row by id.
  *
  * @param int $cart_id Cart row id.
@@ -548,11 +685,65 @@ function wcr_get_send( $send_id ) {
 }
 
 /**
+ * Whether the shopper behind a cart was already sent a recovery coupon lately.
+ *
+ * Matches on the cart's email address, and on its user account when it has
+ * one, across every other cart. Without this a shopper can farm discounts by
+ * abandoning a fresh cart (a new session, device, or guest checkout) each time
+ * a code is used up. Only sends that actually went out count, so a send that
+ * failed or stalled never blocks a later coupon. The lookback is bounded in
+ * practice by the retention window, after which cart rows are purged or
+ * anonymized.
+ *
+ * @param object $cart Cart row with id, email, and user_id.
+ * @param int    $days Lookback window in days; 0 or less disables the check.
+ * @return bool
+ */
+function wcr_recipient_had_recent_coupon( $cart, $days ) {
+	global $wpdb;
+
+	$days  = (int) $days;
+	$email = isset( $cart->email ) ? trim( (string) $cart->email ) : '';
+
+	if ( $days <= 0 || '' === $email ) {
+		return false;
+	}
+
+	$sends   = wcr_table( 'sends' );
+	$carts   = wcr_table( 'carts' );
+	$user_id = isset( $cart->user_id ) ? absint( $cart->user_id ) : 0;
+	$since   = gmdate( 'Y-m-d H:i:s', time() - ( $days * DAY_IN_SECONDS ) );
+
+	// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted whitelisted table names; values are prepared.
+	$found = $wpdb->get_var(
+		$wpdb->prepare(
+			"SELECT 1 FROM {$sends} s INNER JOIN {$carts} c ON c.id = s.cart_id
+			WHERE s.cart_id <> %d AND s.status = 'sent' AND s.coupon_code IS NOT NULL AND s.sent_at >= %s
+			AND ( c.email = %s OR ( %d > 0 AND c.user_id = %d ) )
+			LIMIT 1",
+			absint( $cart->id ),
+			$since,
+			$email,
+			$user_id,
+			$user_id
+		)
+	);
+	// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+	return null !== $found;
+}
+
+/**
  * Creates a unique, single-use, expiring WooCommerce coupon for a send.
  *
  * The generated coupon carries the configured discount, a usage limit of one,
  * and an expiry set from the validity window. It is tagged with the
  * `_wcr_auto_generated` meta so the retention cleanup can find and delete it.
+ *
+ * It is also locked to the address the reminder goes to, so a code that gets
+ * forwarded or posted to a coupon site is useless to anyone else, and no
+ * coupon is minted when that shopper already got one for another cart within
+ * the cooldown window: the email still goes out, without a discount.
  *
  * @param int   $send_id  Send row id, stored on the coupon for auditing.
  * @param array $settings Plugin settings supplying type, amount, and validity.
@@ -568,6 +759,21 @@ function wcr_generate_recovery_coupon( $send_id, $settings ) {
 	$amount = isset( $settings['coupon_amount'] ) ? (float) $settings['coupon_amount'] : 0.0;
 
 	if ( $amount <= 0 ) {
+		return '';
+	}
+
+	$send = wcr_get_send( $send_id );
+	$cart = $send ? wcr_get_cart( (int) $send->cart_id ) : null;
+
+	if ( $cart && empty( $cart->email ) ) {
+		$cart = null;
+	}
+
+	$defaults = wcr_default_settings();
+	$cooldown = wcr_clamp( isset( $settings['coupon_cooldown_days'] ) ? $settings['coupon_cooldown_days'] : $defaults['coupon_cooldown_days'], 0, 365 );
+
+	if ( $cart && wcr_recipient_had_recent_coupon( $cart, $cooldown ) ) {
+		wcr_log( 'info', 'Skipped a recovery coupon: this shopper already received one within the cooldown window.', array( 'send_id' => absint( $send_id ) ) );
 		return '';
 	}
 
@@ -588,6 +794,11 @@ function wcr_generate_recovery_coupon( $send_id, $settings ) {
 		$coupon->set_discount_type( $discount_type );
 		$coupon->set_amount( $amount );
 		$coupon->set_usage_limit( 1 );
+
+		if ( $cart ) {
+			$coupon->set_email_restrictions( array( strtolower( trim( (string) $cart->email ) ) ) );
+		}
+
 		$coupon->set_date_expires( $expires );
 		$coupon->set_description( __( 'Auto-generated abandoned cart recovery coupon.', 'woo-cart-rescue' ) );
 		$coupon->update_meta_data( '_wcr_auto_generated', 'yes' );
@@ -604,6 +815,66 @@ function wcr_generate_recovery_coupon( $send_id, $settings ) {
 	}
 
 	return $code;
+}
+
+/**
+ * Deletes an auto-generated recovery coupon by code.
+ *
+ * Used when the email that would have carried the coupon was never delivered,
+ * so an undelivered single-use coupon does not linger until it expires. Only
+ * coupons this plugin generated (tagged `_wcr_auto_generated`) are deleted.
+ *
+ * @param string $code Coupon code.
+ * @return bool Whether a coupon was deleted.
+ */
+function wcr_delete_recovery_coupon( $code ) {
+	$code = (string) $code;
+
+	if ( '' === $code || ! function_exists( 'wc_get_coupon_id_by_code' ) || ! class_exists( 'WC_Coupon' ) ) {
+		return false;
+	}
+
+	$coupon_id = wc_get_coupon_id_by_code( $code );
+
+	if ( ! $coupon_id ) {
+		return false;
+	}
+
+	$coupon = new WC_Coupon( $coupon_id );
+
+	if ( 'yes' !== $coupon->get_meta( '_wcr_auto_generated' ) ) {
+		return false;
+	}
+
+	return (bool) $coupon->delete( true );
+}
+
+/**
+ * Returns the backoff before retrying a failed send, in minutes. Pure.
+ *
+ * Attempts are counted from 1. A send gets at most $max_attempts dispatches;
+ * once the attempt that just failed reaches it, no retry is due and 0 is
+ * returned. The delay grows 15, 60, then 240 minutes, so a short mail outage
+ * is ridden out without hammering a broken mailer.
+ *
+ * @param int $attempt      Number of the attempt that just failed, from 1.
+ * @param int $max_attempts Maximum dispatch attempts for one send.
+ * @return int Minutes until the next attempt, or 0 when the send should fail for good.
+ */
+function wcr_send_retry_delay( $attempt, $max_attempts ) {
+	$attempt      = (int) $attempt;
+	$max_attempts = (int) $max_attempts;
+
+	if ( $attempt < 1 || $attempt >= $max_attempts ) {
+		return 0;
+	}
+
+	$schedule = array(
+		1 => 15,
+		2 => 60,
+	);
+
+	return isset( $schedule[ $attempt ] ) ? $schedule[ $attempt ] : 240;
 }
 
 /**
@@ -662,6 +933,61 @@ function wcr_render_merge_tags( $template, $data ) {
 	}
 
 	return str_replace( $search, $replace, $template );
+}
+
+/**
+ * Builds the signed unsubscribe URL for a token.
+ *
+ * The same URL serves the link in the email body (GET shows a confirmation
+ * form), the form's own POST, and the one-click POST a mailbox provider sends
+ * from the List-Unsubscribe header.
+ *
+ * @param string $token Full token string.
+ * @return string
+ */
+function wcr_unsubscribe_url( $token ) {
+	return add_query_arg(
+		array(
+			'wcr_action' => 'unsubscribe',
+			'wcr_token'  => rawurlencode( (string) $token ),
+		),
+		home_url( '/' )
+	);
+}
+
+/**
+ * Builds the RFC 2369 / RFC 8058 list-unsubscribe headers for a recovery email. Pure.
+ *
+ * `List-Unsubscribe` lets mail clients show their own unsubscribe control, and
+ * `List-Unsubscribe-Post` declares one-click support: the mailbox provider
+ * POSTs `List-Unsubscribe=One-Click` to the URL. RFC 8058 only allows the
+ * one-click form over HTTPS, so a plain-HTTP site gets the first header only.
+ * A URL carrying anything that could break out of the header line yields no
+ * headers at all.
+ *
+ * @param string $unsubscribe_url Signed unsubscribe URL.
+ * @return string[] Header lines without line endings.
+ */
+function wcr_list_unsubscribe_headers( $unsubscribe_url ) {
+	$url = trim( (string) $unsubscribe_url );
+
+	if ( '' === $url || preg_match( '/[\s<>"]/', $url ) ) {
+		return array();
+	}
+
+	$scheme = strtolower( (string) wp_parse_url( $url, PHP_URL_SCHEME ) );
+
+	if ( ! in_array( $scheme, array( 'http', 'https' ), true ) ) {
+		return array();
+	}
+
+	$headers = array( 'List-Unsubscribe: <' . $url . '>' );
+
+	if ( 'https' === $scheme ) {
+		$headers[] = 'List-Unsubscribe-Post: List-Unsubscribe=One-Click';
+	}
+
+	return $headers;
 }
 
 /**
@@ -755,6 +1081,9 @@ function wcr_sanitize_settings( $input ) {
 
 	$validity                      = isset( $input['coupon_validity_days'] ) ? absint( $input['coupon_validity_days'] ) : (int) $current['coupon_validity_days'];
 	$clean['coupon_validity_days'] = wcr_clamp( $validity, 1, 365 );
+
+	$cooldown                      = isset( $input['coupon_cooldown_days'] ) ? absint( $input['coupon_cooldown_days'] ) : (int) $current['coupon_cooldown_days'];
+	$clean['coupon_cooldown_days'] = wcr_clamp( $cooldown, 0, 365 );
 
 	$step_defaults  = wcr_step_defaults();
 	$clean['steps'] = array();

@@ -1,6 +1,6 @@
 # API Contracts: woo-cart-rescue
 
-Agreed before any code is written. The plugin exposes two token-authenticated frontend GET
+Agreed before any code is written. The plugin exposes two token-authenticated frontend
 endpoints (query-var based, handled at `template_redirect` - no rewrite rules to flush) and one
 AJAX route. The settings tab uses the core Settings API (`options.php`) and the report is
 server-rendered; neither adds a custom route.
@@ -17,17 +17,22 @@ server-rendered; neither adds a custom route.
   `code` is a stable machine string; `message` is translated, user-friendly, and never contains
   internals. HTTP status accompanies the error (400 validation, 403 nonce).
 
-- Frontend GET endpoints: never JSON. Failures produce a 302 redirect with one generic
+- Frontend endpoints: never JSON. Failures produce a 302 redirect with one generic
   `wc_add_notice` error, or the generic template for unsubscribe. All failure reasons are
   deliberately indistinguishable to the visitor; the specific reason code is logged via `wcr_log`.
 
 ## 1. Restore link
 
 ```
-GET {home_url}/?wcr_action=restore&wcr_token={token}
+GET  {home_url}/?wcr_action=restore&wcr_token={token}   -> confirmation page, no state change
+POST {home_url}/?wcr_action=restore&wcr_token={token}   -> restore
 ```
 
 - Auth: the token itself. No cookies or login required; works in a fresh browser session.
+- Only POST spends the token. Corporate link scanners and mail prefetchers follow every link in an
+  email before the shopper does, so a GET or HEAD runs the validation below and, when it passes,
+  renders a confirmation page whose single "Restore my cart" button POSTs back to the same URL.
+  A GET with an invalid token gets the failure behavior directly.
 - Token format: `{send_id}.{expires}.{nonce}.{sig}` (see docs/architecture.md, Token format).
 
 Validation, in order (any failure stops with the generic outcome; reason code in parentheses is
@@ -44,7 +49,7 @@ log-only):
    completed, unsubscribed, anonymized).
 7. Cart contents JSON must decode to a non-empty item list (`empty_cart`).
 
-Success behavior:
+Success behavior (POST):
 
 - Current session cart is replaced with the stored items; items no longer purchasable (deleted,
   out of stock) are skipped and one notice lists them.
@@ -64,14 +69,33 @@ Failure behavior (all validation failures):
 ## 2. Unsubscribe link
 
 ```
-GET {home_url}/?wcr_action=unsubscribe&wcr_token={token}
+GET  {home_url}/?wcr_action=unsubscribe&wcr_token={token}   -> confirmation form, no state change
+POST {home_url}/?wcr_action=unsubscribe&wcr_token={token}   -> unsubscribe
 ```
 
 - Auth: token signature only. By design, expiry (step 3 above) and single-use (step 5) are NOT
   enforced - an unsubscribe request must always work, even from an old email. Validation runs
   steps 1, 2, 4, then loads the cart.
+- Only POST changes state. Corporate link scanners and mail prefetchers follow every link in an
+  email with GET (and HEAD), so a state-changing GET would unsubscribe shoppers who never clicked.
+  The POST comes from the confirmation form or from a mailbox provider's one-click unsubscribe.
+  The token stays in the query string for both, so no cookie or nonce is involved.
+- Recovery emails carry `List-Unsubscribe: <{unsubscribe_url}>` and, when the URL is HTTPS,
+  `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 2369 / RFC 8058). The provider then
+  POSTs `List-Unsubscribe=One-Click` to the same URL and the response is a plain 200.
+- The headers are added on `phpmailer_init` (latest priority, after SMTP plugins pick the
+  transport) and only when PHPMailer will send the value unencoded. Over PHP `mail()` PHPMailer
+  RFC 2047-encodes any header value longer than 47 characters, which turns the URL into an
+  encoded-word no mail client follows, so on that transport both headers are left out and the
+  body link is the unsubscribe path. SMTP and sendmail transports carry them as written.
 
-Success behavior (idempotent - repeating it changes nothing and shows the same page):
+GET or HEAD with a valid token:
+
+- No writes. If the cart is already `unsubscribed`, its address is already opted out, or the cart
+  no longer exists, the confirmed page below is shown; otherwise `200` with the confirmation form,
+  which POSTs back to the same URL.
+
+POST with a valid token (idempotent - repeating it changes nothing and shows the same page):
 
 - Cart status `unsubscribed`; pending `wcr_sends` rows `cancelled`; matching
   `wcr_send_step` actions unscheduled; `sha256(lowercased email)` inserted into `wcr_optouts`
@@ -79,10 +103,10 @@ Success behavior (idempotent - repeating it changes nothing and shows the same p
 - Response: `200`, themed confirmation template (`templates/unsubscribe-confirmed.php`):
   "You will not receive further cart reminder emails from {site_title}."
 
-Failure behavior (malformed token, bad signature, unknown send):
+Failure behavior for any method (malformed token, bad signature, unknown send):
 
 - Response: `200`, same template shell with the generic line "This link is not valid." No redirect,
-  no reason detail, logged with code.
+  no reason detail, no form, logged with code.
 
 ## 3. Guest capture (AJAX)
 

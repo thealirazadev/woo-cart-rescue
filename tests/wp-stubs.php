@@ -77,6 +77,12 @@ if ( ! function_exists( 'esc_url' ) ) {
 	}
 }
 
+if ( ! function_exists( 'wp_parse_url' ) ) {
+	function wp_parse_url( $url, $component = -1 ) {
+		return parse_url( $url, $component );
+	}
+}
+
 if ( ! function_exists( 'wp_kses_post' ) ) {
 	function wp_kses_post( $data ) {
 		return (string) $data;
@@ -114,9 +120,29 @@ if ( ! function_exists( 'get_option' ) ) {
 	}
 }
 
+if ( ! function_exists( 'add_option' ) ) {
+	function add_option( $name, $value = '', $deprecated = '', $autoload = null ) {
+		if ( array_key_exists( $name, $GLOBALS['wcr_stub_options'] ) ) {
+			return false;
+		}
+
+		$GLOBALS['wcr_stub_options'][ $name ] = $value;
+		return true;
+	}
+}
+
 if ( ! function_exists( 'update_option' ) ) {
 	function update_option( $name, $value ) {
 		$GLOBALS['wcr_stub_options'][ $name ] = $value;
 		return true;
+	}
+}
+
+if ( ! function_exists( 'wc_get_orders' ) ) {
+	// Records each query in $GLOBALS['wcr_test_order_queries'] and returns
+	// $GLOBALS['wcr_test_order_result'], so purchase detection can be unit tested.
+	function wc_get_orders( $args ) {
+		$GLOBALS['wcr_test_order_queries'][] = $args;
+		return isset( $GLOBALS['wcr_test_order_result'] ) ? $GLOBALS['wcr_test_order_result'] : array();
 	}
 }

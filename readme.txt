@@ -51,7 +51,7 @@ Never. A guest cart is recorded only after the guest enters a valid email at che
 
 = Does it work with the block checkout? =
 
-Version 1 targets the classic shortcode checkout for the guest consent field. Block checkout support is planned.
+Yes. The guest consent checkbox appears on both the classic shortcode checkout and the Checkout block. On the Checkout block it needs WooCommerce 8.9 or later and sits in the contact section next to the email field; it is optional, unchecked by default, and never blocks the order. On older WooCommerce versions with the Checkout block, guest carts are not captured; logged-in customers are tracked on either checkout.
 
 = How do the recovery coupons work? =
 

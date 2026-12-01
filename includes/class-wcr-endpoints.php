@@ -42,32 +42,75 @@ class WCR_Endpoints {
 		if ( 'restore' === $action ) {
 			$this->handle_restore( $token );
 		} elseif ( 'unsubscribe' === $action ) {
-			$this->handle_unsubscribe( $token );
+			$this->render_unsubscribe_page( $this->process_unsubscribe( $token, $this->request_method() ), $token );
 		}
 	}
 
 	/**
-	 * Validates an unsubscribe token (signature only) and suppresses the sequence.
+	 * Returns the upper-case HTTP method of the current request.
 	 *
-	 * Idempotent: repeating it changes nothing and shows the same page.
-	 *
-	 * @param string $token Token string.
-	 * @return void
+	 * @return string
 	 */
-	protected function handle_unsubscribe( $token ) {
+	protected function request_method() {
+		$method = isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_key( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : '';
+
+		return '' !== $method ? strtoupper( $method ) : 'GET';
+	}
+
+	/**
+	 * Validates an unsubscribe token (signature only) and, on POST, suppresses the sequence.
+	 *
+	 * Only a POST changes state. Corporate link scanners and mail prefetchers
+	 * follow every link in an email with GET, so a state-changing GET would
+	 * unsubscribe shoppers who never clicked; a GET therefore only shows a
+	 * confirmation form. The POST comes either from that form or from the
+	 * mailbox provider's one-click unsubscribe (RFC 8058), which sends
+	 * `List-Unsubscribe=One-Click` to the same URL. The token stays in the
+	 * query string, so neither needs cookies or a nonce. Idempotent: repeating
+	 * the POST changes nothing and shows the same page.
+	 *
+	 * @param string $token  Token string.
+	 * @param string $method HTTP method of the request.
+	 * @return string One of invalid, confirm, or done.
+	 */
+	public function process_unsubscribe( $token, $method ) {
 		$result = WCR_Token::validate_unsubscribe( $token );
 
 		if ( ! $result['ok'] ) {
 			wcr_log( 'info', 'Unsubscribe rejected.', array( 'code' => $result['code'] ) );
-			$this->render_unsubscribe_page( false );
-			return;
+			return 'invalid';
+		}
+
+		if ( 'POST' !== strtoupper( (string) $method ) ) {
+			return $this->is_unsubscribed( $result['cart'] ) ? 'done' : 'confirm';
 		}
 
 		if ( $result['cart'] ) {
 			$this->apply_unsubscribe( $result['cart'] );
 		}
 
-		$this->render_unsubscribe_page( true );
+		return 'done';
+	}
+
+	/**
+	 * Whether there is nothing left to unsubscribe for this cart.
+	 *
+	 * True when the cart is gone (purged by retention), already unsubscribed,
+	 * or its address is already on the opt-out list.
+	 *
+	 * @param object|null $cart Cart row.
+	 * @return bool
+	 */
+	protected function is_unsubscribed( $cart ) {
+		if ( ! $cart ) {
+			return true;
+		}
+
+		if ( 'unsubscribed' === $cart->status ) {
+			return true;
+		}
+
+		return ! empty( $cart->email ) && wcr_is_opted_out( $cart->email );
 	}
 
 	/**
@@ -114,13 +157,16 @@ class WCR_Endpoints {
 	}
 
 	/**
-	 * Renders the standalone unsubscribe confirmation page and exits.
+	 * Renders the standalone unsubscribe page and exits.
 	 *
-	 * @param bool $valid Whether the token was valid.
+	 * @param string $state One of invalid, confirm, or done.
+	 * @param string $token Token string, posted back by the confirmation form.
 	 * @return void
 	 */
-	protected function render_unsubscribe_page( $valid ) {
-		$wcr_valid = (bool) $valid;
+	protected function render_unsubscribe_page( $state, $token ) {
+		$wcr_state       = in_array( $state, array( 'confirm', 'done' ), true ) ? $state : 'invalid';
+		$wcr_valid       = 'invalid' !== $wcr_state;
+		$wcr_confirm_url = ( 'confirm' === $wcr_state ) ? wcr_unsubscribe_url( $token ) : '';
 
 		status_header( 200 );
 		nocache_headers();
@@ -130,7 +176,7 @@ class WCR_Endpoints {
 	}
 
 	/**
-	 * Validates a restore token, rebuilds the cart, and redirects to checkout.
+	 * Routes a restore request: confirmation page, restore, or generic rejection.
 	 *
 	 * Every failure mode produces the same generic notice and a log line.
 	 *
@@ -138,17 +184,62 @@ class WCR_Endpoints {
 	 * @return void
 	 */
 	protected function handle_restore( $token ) {
+		$result = $this->process_restore( $token, $this->restore_request_method() );
+
+		if ( 'confirm' === $result['state'] ) {
+			$this->render_restore_page( $token );
+			return;
+		}
+
+		if ( 'restored' !== $result['state'] ) {
+			$this->reject_restore( $result['code'] );
+			return;
+		}
+
+		if ( function_exists( 'wc_add_notice' ) ) {
+			wc_add_notice( __( 'We saved your cart. You can finish checking out below.', 'woo-cart-rescue' ), 'notice' );
+		}
+
+		wp_safe_redirect( wc_get_checkout_url() );
+		exit;
+	}
+
+	/**
+	 * Validates a restore token and, on POST, claims it and rebuilds the cart.
+	 *
+	 * Only a POST spends the single-use token. Corporate link scanners and mail
+	 * prefetchers (Safe Links, Mimecast, Proofpoint) follow every link in an
+	 * email with GET or HEAD before the shopper sees it; when a GET claimed the
+	 * token, the scanner used it up, rebuilt the cart into its own throwaway
+	 * session, reactivated the cart and logged a false restore, and the
+	 * shopper's real click then failed. A GET or HEAD therefore only validates
+	 * the token and asks for a confirmation that a scanner does not submit.
+	 *
+	 * @param string $token  Token string.
+	 * @param string $method HTTP method of the request.
+	 * @return array{state:string,code:string} State is one of invalid, confirm, or restored; code is log-only.
+	 */
+	public function process_restore( $token, $method ) {
 		$result = WCR_Token::validate_restore( $token );
 
 		if ( ! $result['ok'] ) {
-			$this->reject_restore( $result['code'] );
-			return;
+			return array(
+				'state' => 'invalid',
+				'code'  => $result['code'],
+			);
+		}
+
+		if ( 'POST' !== strtoupper( (string) $method ) ) {
+			return array(
+				'state' => 'confirm',
+				'code'  => '',
+			);
 		}
 
 		$send = $result['send'];
 		$cart = $result['cart'];
 
-		// Single-use: claim the token atomically so a second click fails.
+		// Single-use: claim the token atomically so a second submit fails.
 		global $wpdb;
 
 		$table = wcr_table( 'sends' );
@@ -161,8 +252,10 @@ class WCR_Endpoints {
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		if ( ! $claimed ) {
-			$this->reject_restore( 'already_used' );
-			return;
+			return array(
+				'state' => 'invalid',
+				'code'  => 'already_used',
+			);
 		}
 
 		$this->rebuild_cart( $cart );
@@ -172,11 +265,51 @@ class WCR_Endpoints {
 
 		wcr_log_event( (int) $cart->id, (int) $send->id, 'restore_used' );
 
-		if ( function_exists( 'wc_add_notice' ) ) {
-			wc_add_notice( __( 'We saved your cart. You can finish checking out below.', 'woo-cart-rescue' ), 'notice' );
+		return array(
+			'state' => 'restored',
+			'code'  => '',
+		);
+	}
+
+	/**
+	 * Returns the upper-case HTTP method of the current restore request.
+	 *
+	 * @return string
+	 */
+	protected function restore_request_method() {
+		$method = isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_key( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : '';
+
+		return '' !== $method ? strtoupper( $method ) : 'GET';
+	}
+
+	/**
+	 * Renders the restore confirmation page and exits.
+	 *
+	 * The page holds a single button that POSTs back to the same signed URL, so
+	 * the token stays in the query string and no cookie or nonce is needed.
+	 *
+	 * @param string $token Token string.
+	 * @return void
+	 */
+	protected function render_restore_page( $token ) {
+		$wcr_restore_url = add_query_arg(
+			array(
+				'wcr_action' => 'restore',
+				'wcr_token'  => rawurlencode( (string) $token ),
+			),
+			home_url( '/' )
+		);
+
+		// The page is per-token; keep full-page caches and search engines away from it.
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true );
 		}
 
-		wp_safe_redirect( wc_get_checkout_url() );
+		status_header( 200 );
+		nocache_headers();
+		header( 'X-Robots-Tag: noindex, nofollow' );
+
+		include WCR_PATH . 'templates/restore-confirm.php';
 		exit;
 	}
 
@@ -291,7 +424,57 @@ class WCR_Endpoints {
 			return;
 		}
 
+		if ( ! $this->coupon_allowed_for_session( $coupon ) ) {
+			return;
+		}
+
 		WC()->cart->apply_coupon( $code );
+	}
+
+	/**
+	 * Whether a recipient-locked coupon can apply in this session, priming it if so.
+	 *
+	 * Recovery coupons are restricted to the address the reminder went to, and
+	 * WooCommerce checks that against the signed-in user's address and the
+	 * cart's billing email. A guest opening the link in a fresh session has
+	 * neither yet, so WooCommerce would refuse the coupon. The link came out of
+	 * that inbox, so an empty billing email is filled with the recipient address,
+	 * which also pre-fills checkout. When the session already belongs to someone
+	 * else, the coupon is skipped silently, like an expired one.
+	 *
+	 * @param WC_Coupon $coupon Coupon about to be applied.
+	 * @return bool
+	 */
+	protected function coupon_allowed_for_session( $coupon ) {
+		$allowed = array_filter( array_map( 'strtolower', array_map( 'trim', (array) $coupon->get_email_restrictions() ) ) );
+
+		if ( empty( $allowed ) ) {
+			return true;
+		}
+
+		$customer = WC()->customer;
+		$known    = array_filter(
+			array_map(
+				'strtolower',
+				array(
+					(string) wp_get_current_user()->user_email,
+					$customer ? (string) $customer->get_billing_email() : '',
+				)
+			)
+		);
+
+		if ( array_intersect( $known, $allowed ) ) {
+			return true;
+		}
+
+		if ( ! empty( $known ) || ! $customer ) {
+			return false;
+		}
+
+		$customer->set_billing_email( reset( $allowed ) );
+		$customer->save();
+
+		return true;
 	}
 
 	/**

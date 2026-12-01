@@ -99,6 +99,84 @@ class WCR_Test_Orders extends WP_UnitTestCase {
 	}
 
 	/**
+	 * The Store API hook (Cart and Checkout blocks) is registered.
+	 *
+	 * @return void
+	 */
+	public function test_store_api_checkout_hook_is_registered() {
+		$orders = new WCR_Orders();
+		$orders->register();
+
+		$this->assertSame( 10, has_action( 'woocommerce_checkout_order_processed', array( $orders, 'on_order_processed' ) ) );
+		$this->assertSame( 10, has_action( 'woocommerce_store_api_checkout_order_processed', array( $orders, 'on_order_processed' ) ) );
+	}
+
+	/**
+	 * A block checkout order, passed as an object, completes the cart and cancels the send.
+	 *
+	 * @return void
+	 */
+	public function test_store_api_order_object_completes_cart() {
+		if ( ! function_exists( 'wc_create_order' ) ) {
+			$this->markTestSkipped( 'WooCommerce order helpers unavailable.' );
+		}
+
+		list( $cart_id, $send_id ) = $this->seed( 'blocks@example.com' );
+
+		$order = wc_create_order();
+		$order->set_billing_email( 'blocks@example.com' );
+		$order->save();
+
+		( new WCR_Orders() )->on_order_processed( $order );
+
+		$this->assertSame( 'completed', wcr_get_cart( $cart_id )->status );
+		$this->assertSame( 'cancelled', wcr_get_send( $send_id )->status );
+	}
+
+	/**
+	 * Running the handler twice for one order leaves a single completion event.
+	 *
+	 * @return void
+	 */
+	public function test_repeated_order_hook_is_idempotent() {
+		if ( ! function_exists( 'wc_create_order' ) ) {
+			$this->markTestSkipped( 'WooCommerce order helpers unavailable.' );
+		}
+
+		global $wpdb;
+		list( $cart_id ) = $this->seed( 'twice@example.com' );
+
+		$order = wc_create_order();
+		$order->set_billing_email( 'twice@example.com' );
+		$order->save();
+
+		$handler = new WCR_Orders();
+		$handler->on_order_processed( $order );
+		$handler->on_order_processed( $order->get_id() );
+
+		$table = wcr_table( 'events' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Test assertion against a trusted table.
+		$events = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE cart_id = %d AND type = 'order_completed'", $cart_id ) );
+
+		$this->assertSame( 'completed', wcr_get_cart( $cart_id )->status );
+		$this->assertSame( 1, $events );
+	}
+
+	/**
+	 * Anything that is not an order is ignored.
+	 *
+	 * @return void
+	 */
+	public function test_non_order_argument_is_ignored() {
+		list( $cart_id ) = $this->seed( 'noop@example.com' );
+
+		( new WCR_Orders() )->on_order_processed( new stdClass() );
+		( new WCR_Orders() )->on_order_processed( 0 );
+
+		$this->assertSame( 'abandoned', wcr_get_cart( $cart_id )->status );
+	}
+
+	/**
 	 * An unrelated order does not touch the cart.
 	 *
 	 * @return void

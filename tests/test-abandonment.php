@@ -174,6 +174,65 @@ class WCR_Test_Abandonment extends WP_UnitTestCase {
 
 		$order = wc_create_order();
 		$order->set_billing_email( 'shopper@example.com' );
+		$order->set_status( 'processing' );
+		$order->save();
+
+		( new WCR_Abandonment() )->sweep();
+
+		$this->assertSame( 'completed', $this->status_of( $cart_id ) );
+		$this->assertSame( 0, $this->count_sends( $cart_id ) );
+	}
+
+	/**
+	 * Draft and unpaid orders are not purchases and must not close the cart.
+	 *
+	 * The Checkout block creates a checkout-draft order as soon as the shopper reaches
+	 * checkout, and a redirect gateway leaves a pending order behind; those shoppers are
+	 * exactly the ones the sequence is for.
+	 *
+	 * @return void
+	 */
+	public function test_draft_or_unpaid_order_does_not_close_cart() {
+		if ( ! function_exists( 'wc_create_order' ) ) {
+			$this->markTestSkipped( 'WooCommerce order helpers unavailable.' );
+		}
+
+		$cart_id = $this->seed_cart();
+
+		foreach ( array( 'checkout-draft', 'pending', 'failed' ) as $status ) {
+			$order = wc_create_order();
+			$order->set_billing_email( 'shopper@example.com' );
+			$order->set_status( $status );
+			$order->save();
+		}
+
+		( new WCR_Abandonment() )->sweep();
+
+		$this->assertSame( 'abandoned', $this->status_of( $cart_id ) );
+		$this->assertSame( 1, $this->count_sends( $cart_id ) );
+	}
+
+	/**
+	 * A logged-in customer's guest order for the same address still counts.
+	 *
+	 * @return void
+	 */
+	public function test_guest_order_by_logged_in_customer_email_closes_cart() {
+		if ( ! function_exists( 'wc_create_order' ) ) {
+			$this->markTestSkipped( 'WooCommerce order helpers unavailable.' );
+		}
+
+		$user_id = self::factory()->user->create( array( 'user_email' => 'member@example.com' ) );
+		$cart_id = $this->seed_cart(
+			array(
+				'user_id' => $user_id,
+				'email'   => 'member@example.com',
+			)
+		);
+
+		$order = wc_create_order();
+		$order->set_billing_email( 'member@example.com' );
+		$order->set_status( 'on-hold' );
 		$order->save();
 
 		( new WCR_Abandonment() )->sweep();

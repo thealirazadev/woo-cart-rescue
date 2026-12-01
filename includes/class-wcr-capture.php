@@ -15,6 +15,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 class WCR_Capture {
 
 	/**
+	 * Id of the consent checkbox registered with the Checkout block.
+	 *
+	 * Additional checkout field ids must be namespaced. WooCommerce stores the
+	 * value under this id in the customer and order "other" field group, which
+	 * also leaves a record of the shopper's choice on the order.
+	 */
+	const BLOCK_CONSENT_FIELD = 'woo-cart-rescue/consent';
+
+	/**
 	 * Registers capture hooks.
 	 *
 	 * @return void
@@ -22,6 +31,14 @@ class WCR_Capture {
 	public function register() {
 		add_action( 'woocommerce_cart_updated', array( $this, 'capture_logged_in' ) );
 		add_action( 'woocommerce_after_checkout_billing_form', array( $this, 'render_consent_field' ) );
+
+		// The field API must be called once WooCommerce has initialised.
+		if ( did_action( 'woocommerce_init' ) ) {
+			$this->register_block_consent_field();
+		} else {
+			add_action( 'woocommerce_init', array( $this, 'register_block_consent_field' ) );
+		}
+
 		add_action( 'wp_ajax_wcr_capture_guest', array( $this, 'handle_guest_capture' ) );
 		add_action( 'wp_ajax_nopriv_wcr_capture_guest', array( $this, 'handle_guest_capture' ) );
 		add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_checkout_script' ) );
@@ -65,7 +82,11 @@ class WCR_Capture {
 	}
 
 	/**
-	 * Enqueues the guest capture script and its nonce on the classic checkout.
+	 * Enqueues the guest capture script and its nonce on the checkout page.
+	 *
+	 * The classic shortcode checkout and the Checkout block render different
+	 * markup, so each gets its own script. Both post to the same AJAX endpoint,
+	 * which enforces the consent gate server-side either way.
 	 *
 	 * @return void
 	 */
@@ -84,16 +105,134 @@ class WCR_Capture {
 			return;
 		}
 
-		wp_enqueue_script( 'wcr-checkout-capture', WCR_URL . 'assets/js/checkout-capture.js', array(), WCR_VERSION, true );
-
-		wp_localize_script(
-			'wcr-checkout-capture',
-			'wcrCapture',
-			array(
-				'ajaxUrl' => admin_url( 'admin-ajax.php' ),
-				'nonce'   => wp_create_nonce( 'wcr_capture' ),
-			)
+		$config = array(
+			'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+			'nonce'   => wp_create_nonce( 'wcr_capture' ),
 		);
+
+		if ( $this->is_block_checkout() ) {
+			// The block never fires woocommerce_before_checkout_form, so keep a
+			// shopper who is on the checkout page from being swept as idle here.
+			$this->refresh_activity_on_checkout();
+
+			// Without the field API there is no consent box to read, so capture nothing.
+			if ( ! function_exists( 'woocommerce_register_additional_checkout_field' ) ) {
+				return;
+			}
+
+			$config['fieldId'] = self::BLOCK_CONSENT_FIELD;
+
+			wp_enqueue_script( 'wcr-checkout-capture-blocks', WCR_URL . 'assets/js/checkout-capture-blocks.js', array( 'wp-data' ), WCR_VERSION, true );
+			wp_localize_script( 'wcr-checkout-capture-blocks', 'wcrCapture', $config );
+			return;
+		}
+
+		wp_enqueue_script( 'wcr-checkout-capture', WCR_URL . 'assets/js/checkout-capture.js', array(), WCR_VERSION, true );
+		wp_localize_script( 'wcr-checkout-capture', 'wcrCapture', $config );
+	}
+
+	/**
+	 * Whether the current checkout page renders the Checkout block.
+	 *
+	 * @return bool
+	 */
+	protected function is_block_checkout() {
+		if ( ! function_exists( 'has_block' ) ) {
+			return false;
+		}
+
+		$page_id = function_exists( 'wc_get_page_id' ) ? (int) wc_get_page_id( 'checkout' ) : 0;
+
+		if ( $page_id > 0 && has_block( 'woocommerce/checkout', $page_id ) ) {
+			return true;
+		}
+
+		return has_block( 'woocommerce/checkout' );
+	}
+
+	/**
+	 * Registers the consent checkbox with the Checkout block (WooCommerce 8.9+).
+	 *
+	 * The classic consent row hangs off a classic-checkout hook that the block
+	 * never fires, so without this a guest on the Checkout block has no way to
+	 * consent and is never captured. The field sits in the contact section next
+	 * to the email address, is optional and unchecked by default, and never
+	 * blocks the order. Ticking it only lets the capture script call the same
+	 * consent-gated AJAX endpoint the classic checkout uses.
+	 *
+	 * @return void
+	 */
+	public function register_block_consent_field() {
+		$settings = wcr_get_settings();
+
+		if ( empty( $settings['enabled'] ) || ! function_exists( 'woocommerce_register_additional_checkout_field' ) ) {
+			return;
+		}
+
+		// Registering an id twice raises a doing-it-wrong notice, so a second call
+		// (another instance, or a re-run of register()) must be a no-op.
+		if ( $this->is_block_consent_field_registered() ) {
+			return;
+		}
+
+		$label = $this->consent_label( $settings );
+
+		// WooCommerce throws when the field service rejects the options. This runs
+		// on woocommerce_init, so an uncaught exception would take the site down.
+		try {
+			woocommerce_register_additional_checkout_field(
+				array(
+					'id'            => self::BLOCK_CONSENT_FIELD,
+					'label'         => $label,
+					// Shown when the field is optional; without it WooCommerce appends "(optional)".
+					'optionalLabel' => $label,
+					'location'      => 'contact',
+					'type'          => 'checkbox',
+					'required'      => false,
+				)
+			);
+		} catch ( \Exception $e ) {
+			wcr_log( 'error', 'Failed to register the Checkout block consent field.', array( 'code' => 'block_field_rejected' ) );
+		}
+	}
+
+	/**
+	 * Whether the Checkout block field service already holds the consent field.
+	 *
+	 * @return bool
+	 */
+	protected function is_block_consent_field_registered() {
+		$package = 'Automattic\WooCommerce\Blocks\Package';
+		$service = 'Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields';
+
+		if ( ! did_action( 'woocommerce_blocks_loaded' ) || ! class_exists( $package ) || ! class_exists( $service ) ) {
+			return false;
+		}
+
+		try {
+			$fields = $package::container()->get( $service );
+		} catch ( \Exception $e ) {
+			return false;
+		}
+
+		return is_object( $fields ) && method_exists( $fields, 'is_field' ) && $fields->is_field( self::BLOCK_CONSENT_FIELD );
+	}
+
+	/**
+	 * Returns the configured consent label, falling back to the default.
+	 *
+	 * @param array $settings Plugin settings.
+	 * @return string
+	 */
+	protected function consent_label( $settings ) {
+		$label = isset( $settings['consent_label'] ) ? trim( (string) $settings['consent_label'] ) : '';
+
+		if ( '' === $label ) {
+			$defaults = wcr_default_settings();
+			$label    = $defaults['consent_label'];
+		}
+
+		return $label;
 	}
 
 	/**
@@ -178,13 +317,7 @@ class WCR_Capture {
 			return;
 		}
 
-		$label = isset( $settings['consent_label'] ) ? trim( (string) $settings['consent_label'] ) : '';
-
-		if ( '' === $label ) {
-			$defaults = wcr_default_settings();
-			$label    = $defaults['consent_label'];
-		}
-
+		$label       = $this->consent_label( $settings );
 		$privacy_url = function_exists( 'get_privacy_policy_url' ) ? get_privacy_policy_url() : '';
 		?>
 		<p class="form-row wcr-consent-row" id="wcr_consent_field">

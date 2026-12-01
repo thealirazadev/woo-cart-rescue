@@ -67,9 +67,12 @@ why. The full list, including the edge cases and bugs found along the way, is in
 A guest cart is only stored after the shopper enters an email and ticks an unchecked-by-default
 consent box at checkout; the browser posts both to an AJAX endpoint that re-validates the nonce,
 the email, and `consent === "1"` server-side before writing anything. Logged-in customers are
-captured on cart activity under the existing account relationship. Rejected: silently capturing any
-email typed into the checkout field. That would store personal data without a lawful basis and is
-exactly the pattern this plugin exists to avoid.
+captured on cart activity under the existing account relationship. Both checkouts are covered: the
+classic shortcode checkout renders the box after the billing fields, and the Checkout block
+(WooCommerce 8.9+) gets the same optional, unchecked box in its contact section through the
+additional checkout fields API, read from the block's data stores and posted to the same endpoint.
+Rejected: silently capturing any email typed into the checkout field. That would store personal
+data without a lawful basis and is exactly the pattern this plugin exists to avoid.
 
 ### No open or click tracking pixels
 
@@ -143,3 +146,9 @@ per send. The per-send generated coupon instead gives each reminder its own disp
 incentive.
 Rejected too: discounting every step, which trains shoppers to abandon on purpose; the default
 attaches a coupon only to the final reminder.
+Each coupon is also locked to the address the reminder went to (WooCommerce's allowed-emails
+restriction), so a forwarded or posted code is useless to anyone else; on restore, a guest session
+with no billing email yet is given the recipient address so the coupon still applies. And a shopper
+who was sent a coupon for one cart is not sent another for a different cart, matched by email or
+by account, within the coupon cooldown (30 days by default, 0 turns it off): their later reminders
+still go out, just without a discount, so abandoning a fresh cart does not earn a fresh code.
