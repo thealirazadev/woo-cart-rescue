@@ -75,6 +75,11 @@ class WCR_Plugin {
 			$wcr_sender->register();
 		}
 
+		if ( class_exists( 'WCR_Stale_Sends' ) ) {
+			$wcr_stale_sends = new WCR_Stale_Sends();
+			$wcr_stale_sends->register();
+		}
+
 		add_filter( 'woocommerce_email_classes', array( $this, 'register_recovery_emails' ) );
 
 		if ( class_exists( 'WCR_Endpoints' ) ) {
@@ -133,6 +138,7 @@ class WCR_Plugin {
 			'includes/class-wcr-capture.php',
 			'includes/class-wcr-abandonment.php',
 			'includes/class-wcr-sender.php',
+			'includes/class-wcr-stale-sends.php',
 			'includes/class-wcr-endpoints.php',
 			'includes/class-wcr-orders.php',
 			'includes/class-wcr-privacy.php',
