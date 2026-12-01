@@ -75,9 +75,14 @@ POST {home_url}/?wcr_action=unsubscribe&wcr_token={token}   -> unsubscribe
   email with GET (and HEAD), so a state-changing GET would unsubscribe shoppers who never clicked.
   The POST comes from the confirmation form or from a mailbox provider's one-click unsubscribe.
   The token stays in the query string for both, so no cookie or nonce is involved.
-- Every recovery email carries `List-Unsubscribe: <{unsubscribe_url}>` and, when the URL is HTTPS,
+- Recovery emails carry `List-Unsubscribe: <{unsubscribe_url}>` and, when the URL is HTTPS,
   `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 2369 / RFC 8058). The provider then
   POSTs `List-Unsubscribe=One-Click` to the same URL and the response is a plain 200.
+- The headers are added on `phpmailer_init` (latest priority, after SMTP plugins pick the
+  transport) and only when PHPMailer will send the value unencoded. Over PHP `mail()` PHPMailer
+  RFC 2047-encodes any header value longer than 47 characters, which turns the URL into an
+  encoded-word no mail client follows, so on that transport both headers are left out and the
+  body link is the unsubscribe path. SMTP and sendmail transports carry them as written.
 
 GET or HEAD with a valid token:
 

@@ -170,7 +170,13 @@ class WCR_Email_Recovery extends WC_Email {
 
 		$content = $this->ensure_unsubscribe_footer( $this->get_content(), (string) $args['unsubscribe_url'] );
 
-		$result = $this->send( $this->get_recipient(), $this->get_subject(), $content, $this->get_headers(), $this->get_attachments() );
+		add_action( 'phpmailer_init', array( $this, 'add_list_unsubscribe_headers' ), PHP_INT_MAX );
+
+		try {
+			$result = $this->send( $this->get_recipient(), $this->get_subject(), $content, $this->get_headers(), $this->get_attachments() );
+		} finally {
+			remove_action( 'phpmailer_init', array( $this, 'add_list_unsubscribe_headers' ), PHP_INT_MAX );
+		}
 
 		$this->restore_locale();
 
@@ -178,27 +184,50 @@ class WCR_Email_Recovery extends WC_Email {
 	}
 
 	/**
-	 * Email headers with List-Unsubscribe and one-click List-Unsubscribe-Post added.
+	 * Adds List-Unsubscribe and one-click List-Unsubscribe-Post to the outgoing message.
 	 *
 	 * Mailbox providers show their own unsubscribe control from these headers and
 	 * expect them on bulk and marketing mail; the one-click POST is handled by
 	 * the unsubscribe endpoint.
 	 *
-	 * @return string
+	 * The headers are added on `phpmailer_init` at the latest priority, after any
+	 * SMTP plugin has picked the transport, and only when PHPMailer will emit the
+	 * value as written. PHPMailer RFC 2047-encodes any custom header longer than
+	 * the transport allows on one line (47 characters of value for PHP mail()),
+	 * and an encoded-word inside List-Unsubscribe is not a URL any mail client
+	 * will follow, so a header that would be encoded is left out instead.
+	 *
+	 * @param object $phpmailer PHPMailer instance about to send this email.
+	 * @return void
 	 */
-	public function get_headers() {
-		$headers = (string) parent::get_headers();
-		$lines   = wcr_list_unsubscribe_headers( $this->unsubscribe_url );
+	public function add_list_unsubscribe_headers( $phpmailer ) {
+		if ( ! is_object( $phpmailer ) || ! method_exists( $phpmailer, 'addCustomHeader' ) || ! method_exists( $phpmailer, 'encodeHeader' ) ) {
+			return;
+		}
+
+		$lines = wcr_list_unsubscribe_headers( $this->unsubscribe_url );
 
 		if ( array() === $lines ) {
-			return $headers;
+			return;
 		}
 
-		if ( '' !== $headers && "\n" !== substr( $headers, -1 ) ) {
-			$headers .= "\r\n";
+		$link_value = trim( substr( $lines[0], strlen( 'List-Unsubscribe:' ) ) );
+
+		if ( $phpmailer->encodeHeader( $link_value ) !== $link_value ) {
+			wcr_log(
+				'info',
+				'List-Unsubscribe header skipped: the mail transport would encode it.',
+				array(
+					'code'   => 'list_unsubscribe_encoded',
+					'mailer' => isset( $phpmailer->Mailer ) ? (string) $phpmailer->Mailer : '', // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- PHPMailer property.
+				)
+			);
+			return;
 		}
 
-		return $headers . implode( "\r\n", $lines ) . "\r\n";
+		foreach ( $lines as $line ) {
+			$phpmailer->addCustomHeader( $line );
+		}
 	}
 
 	/**
