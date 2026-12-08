@@ -61,6 +61,7 @@ Coupons are off by default. When you enable them and switch on the coupon toggle
 
 = Unreleased =
 * Carts are now closed when the order is paid (or put on hold), not when checkout creates it, so a declined payment keeps the reminders going.
+* A logged-in customer who empties their cart no longer gets reminders for it.
 
 = 1.1.0 =
 * Optional auto-generated recovery coupons: a unique, single-use, expiring WooCommerce coupon per send, exposed through the {coupon_code} email merge tag and applied automatically when the restore link is followed. Expired coupons are removed by the retention cleanup.

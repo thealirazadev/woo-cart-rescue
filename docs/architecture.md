@@ -92,7 +92,9 @@ woocommerce_order_status_changed (to a wcr_purchase_order_statuses() status)
 
 Cart status lifecycle: `active -> abandoned` (sweep), `abandoned -> active` (any new activity or a
 restore click; pending sends cancelled, sequence later resumes at the first unsent step),
-`abandoned|active -> recovered|completed` (order paid or on hold), `abandoned -> unsubscribed`, and the retention
+`abandoned|active -> recovered|completed` (order paid or on hold), `abandoned -> unsubscribed`,
+`abandoned -> active` with the contents cleared when a logged-in shopper empties the cart (pending
+sends cancelled; the sweep skips rows without contents), and the retention
 job maps non-recovered stale rows to deleted and recovered stale rows to `anonymized`. The sweep
 also closes an idle cart it can never mail: `active -> unsubscribed` for an opted-out address and
 `active -> completed` when the customer has made a purchase since the cart was created, so those

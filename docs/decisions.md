@@ -178,3 +178,15 @@ own. Two fixture problems surfaced when the integration suite first ran for real
 
 PHPCS enforces the `wcr` / `WCR` prefix on all globals; only the sub-sniff that flags a three
 character prefix as too short is excluded.
+
+## 15. Emptied carts
+
+A logged-in shopper who removes the last item from the cart has nothing left to recover. Capture
+used to skip empty carts, which left the old contents stored and mailed. Now the stored contents
+are cleared, an `abandoned` row goes back to `active`, and pending sends are cancelled (event
+`cart_emptied`). The row is not closed or deleted, because WooCommerce also empties the cart on the
+order-received page while a redirect gateway may still be confirming the payment, and the order
+handler must still find the row. The sweep only abandons rows with contents and the sender only
+mails `abandoned` rows, so nothing is sent; adding items again tracks the new cart in the same row.
+This runs on `woocommerce_cart_updated` only: `woocommerce_cart_emptied` also fires while a restore
+link rebuilds the cart.

@@ -273,6 +273,65 @@ class WCR_Test_Capture extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * Adds a scheduled reminder for a cart row.
+	 *
+	 * @param int $cart_id Cart row id.
+	 * @return int Send row id.
+	 */
+	protected function add_scheduled_send( $cart_id ) {
+		global $wpdb;
+
+		$wpdb->insert(
+			wcr_table( 'sends' ),
+			array(
+				'cart_id'       => $cart_id,
+				'step'          => 1,
+				'status'        => 'scheduled',
+				'scheduled_for' => wcr_now(),
+				'created_at'    => wcr_now(),
+				'updated_at'    => wcr_now(),
+			)
+		);
+
+		return (int) $wpdb->insert_id;
+	}
+
+	/**
+	 * A logged-in shopper who empties their cart gets no reminder for the old contents.
+	 *
+	 * @return void
+	 */
+	public function test_logged_in_emptied_cart_stops_reminders() {
+		global $wpdb;
+
+		$this->assertTrue( $this->seed_cart(), 'The test product could not be added to the cart.' );
+
+		$user_id = self::factory()->user->create(
+			array(
+				'user_email' => 'emptier@example.com',
+				'role'       => 'customer',
+			)
+		);
+		wp_set_current_user( $user_id );
+
+		$capture = new WCR_Capture();
+		$capture->capture_logged_in();
+
+		$table   = wcr_table( 'carts' );
+		$cart_id = (int) $wpdb->get_var( "SELECT id FROM {$table} ORDER BY id DESC LIMIT 1" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Test setup against a trusted table name.
+		$wpdb->update( $table, array( 'status' => 'abandoned' ), array( 'id' => $cart_id ) );
+		$send_id = $this->add_scheduled_send( $cart_id );
+
+		WC()->cart->empty_cart();
+		$capture->capture_logged_in();
+
+		$cart = wcr_get_cart( $cart_id );
+		$this->assertSame( 'active', $cart->status );
+		$this->assertNull( $cart->cart_contents );
+		$this->assertSame( 'cancelled', wcr_get_send( $send_id )->status );
+	}
+
+	/**
 	 * Dispatches the capture AJAX action and returns the decoded response.
 	 *
 	 * @return array

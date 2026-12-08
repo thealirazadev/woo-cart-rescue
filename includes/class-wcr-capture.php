@@ -348,6 +348,16 @@ class WCR_Capture {
 			return;
 		}
 
+		// An emptied cart has nothing left to recover, so stop its reminders. upsert()
+		// skips empty carts, which used to leave the old contents stored and mailed.
+		// This runs on woocommerce_cart_updated, which fires when the shopper removes
+		// the last item. woocommerce_cart_emptied is deliberately not used: restoring
+		// a recovery link empties the cart before refilling it.
+		if ( $this->current_cart_is_empty() ) {
+			$this->release_emptied_cart();
+			return;
+		}
+
 		$user = wp_get_current_user();
 
 		if ( ! $user || ! is_email( $user->user_email ) ) {
@@ -365,6 +375,67 @@ class WCR_Capture {
 		}
 
 		$this->upsert( $email, get_current_user_id(), true );
+	}
+
+	/**
+	 * Whether the current session's WooCommerce cart holds no items.
+	 *
+	 * @return bool
+	 */
+	protected function current_cart_is_empty() {
+		if ( ! function_exists( 'WC' ) ) {
+			return false;
+		}
+
+		$wc = WC();
+
+		return $wc && null !== $wc->cart && null !== $wc->session && $wc->cart->is_empty();
+	}
+
+	/**
+	 * Stops reminders for the current session's cart after the shopper emptied it.
+	 *
+	 * The row is not closed or deleted: WooCommerce also empties the cart on the
+	 * order-received page while a redirect gateway may still be confirming the
+	 * payment, and the order handler must still find the row to mark it completed
+	 * or recovered. Instead the stored contents are cleared and an abandoned row
+	 * goes back to active. The sweep only abandons rows with contents and the
+	 * sender only mails abandoned rows, so nothing is sent, and adding items again
+	 * tracks the new cart in the same row.
+	 *
+	 * @return void
+	 */
+	protected function release_emptied_cart() {
+		global $wpdb;
+
+		$wc       = WC();
+		$cart_key = ( $wc && null !== $wc->session ) ? (string) $wc->session->get_customer_id() : '';
+
+		if ( '' === $cart_key ) {
+			return;
+		}
+
+		$table = wcr_table( 'carts' );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted whitelisted table name; value is prepared.
+		$cart_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE cart_key = %s AND status IN ('active','abandoned') AND cart_contents IS NOT NULL", $cart_key ) );
+
+		if ( 0 === $cart_id ) {
+			return;
+		}
+
+		$now = wcr_now();
+
+		// Conditional on the open status, so a concurrent order or capture wins.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted whitelisted table name; values are prepared.
+		$updated = $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET cart_contents = NULL, cart_total = 0, status = 'active', abandoned_at = NULL, updated_at = %s WHERE id = %d AND status IN ('active','abandoned') AND cart_contents IS NOT NULL", $now, $cart_id ) );
+
+		if ( ! $updated ) {
+			return;
+		}
+
+		wcr_log_event( $cart_id, null, 'cart_emptied' );
+		wcr_cancel_pending_sends( $cart_id );
 	}
 
 	/**
