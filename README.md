@@ -71,6 +71,8 @@ captured on cart activity under the existing account relationship. Both checkout
 classic shortcode checkout renders the box after the billing fields, and the Checkout block
 (WooCommerce 8.9+) gets the same optional, unchecked box in its contact section through the
 additional checkout fields API, read from the block's data stores and posted to the same endpoint.
+Unticking the box withdraws consent: both scripts post to `wcr_withdraw_guest`, which deletes the
+session's open guest cart with its reminders and events.
 Rejected: silently capturing any email typed into the checkout field. That would store personal
 data without a lawful basis and is exactly the pattern this plugin exists to avoid.
 

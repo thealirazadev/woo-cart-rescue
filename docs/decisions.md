@@ -179,7 +179,7 @@ own. Two fixture problems surfaced when the integration suite first ran for real
 PHPCS enforces the `wcr` / `WCR` prefix on all globals; only the sub-sniff that flags a three
 character prefix as too short is excluded.
 
-## 15. Emptied carts
+## 15. Emptied carts and withdrawn consent
 
 A logged-in shopper who removes the last item from the cart has nothing left to recover. Capture
 used to skip empty carts, which left the old contents stored and mailed. Now the stored contents
@@ -190,3 +190,8 @@ handler must still find the row. The sweep only abandons rows with contents and 
 mails `abandoned` rows, so nothing is sent; adding items again tracks the new cart in the same row.
 This runs on `woocommerce_cart_updated` only: `woocommerce_cart_emptied` also fires while a restore
 link rebuilds the cart.
+
+A guest who unticks the consent box withdraws consent, so the checkout scripts post to
+`wcr_withdraw_guest`, which deletes the session's open guest cart with its sends and events. A
+logged-in customer's cart and a finished (completed or recovered) row are not touched, and the
+response is the same either way.

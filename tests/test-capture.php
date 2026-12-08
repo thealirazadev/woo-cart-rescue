@@ -332,13 +332,52 @@ class WCR_Test_Capture extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * Dispatches the capture AJAX action and returns the decoded response.
+	 * Unticking the consent box removes the guest's saved cart and its reminders.
 	 *
+	 * @return void
+	 */
+	public function test_guest_withdrawal_removes_saved_cart() {
+		$this->assertTrue( $this->seed_cart(), 'The test product could not be added to the cart.' );
+
+		$cart_id = ( new WCR_Capture() )->upsert( 'guest@example.com', 0, true );
+		$send_id = $this->add_scheduled_send( $cart_id );
+
+		$_POST['nonce'] = wp_create_nonce( 'wcr_capture' );
+
+		$response = $this->dispatch_capture( 'wcr_withdraw_guest' );
+
+		$this->assertTrue( $response['success'] );
+		$this->assertSame( 0, $this->count_carts() );
+		$this->assertNull( wcr_get_send( $send_id ) );
+	}
+
+	/**
+	 * Withdrawal needs a valid nonce.
+	 *
+	 * @return void
+	 */
+	public function test_guest_withdrawal_rejects_invalid_nonce() {
+		$this->assertTrue( $this->seed_cart(), 'The test product could not be added to the cart.' );
+
+		( new WCR_Capture() )->upsert( 'guest@example.com', 0, true );
+
+		$_POST['nonce'] = 'bogus';
+
+		$response = $this->dispatch_capture( 'wcr_withdraw_guest' );
+
+		$this->assertFalse( $response['success'] );
+		$this->assertSame( 1, $this->count_carts() );
+	}
+
+	/**
+	 * Dispatches a capture AJAX action and returns the decoded response.
+	 *
+	 * @param string $action AJAX action.
 	 * @return array
 	 */
-	protected function dispatch_capture() {
+	protected function dispatch_capture( $action = 'wcr_capture_guest' ) {
 		try {
-			$this->_handleAjax( 'wcr_capture_guest' );
+			$this->_handleAjax( $action );
 		} catch ( WPAjaxDieContinueException $e ) {
 			unset( $e );
 		}

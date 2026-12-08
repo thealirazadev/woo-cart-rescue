@@ -41,6 +41,8 @@ class WCR_Capture {
 
 		add_action( 'wp_ajax_wcr_capture_guest', array( $this, 'handle_guest_capture' ) );
 		add_action( 'wp_ajax_nopriv_wcr_capture_guest', array( $this, 'handle_guest_capture' ) );
+		add_action( 'wp_ajax_wcr_withdraw_guest', array( $this, 'handle_guest_withdraw' ) );
+		add_action( 'wp_ajax_nopriv_wcr_withdraw_guest', array( $this, 'handle_guest_withdraw' ) );
 		add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_checkout_script' ) );
 		add_action( 'woocommerce_before_checkout_form', array( $this, 'refresh_activity_on_checkout' ) );
 	}
@@ -300,6 +302,83 @@ class WCR_Capture {
 		}
 
 		wp_send_json_success( array( 'captured' => true ) );
+	}
+
+	/**
+	 * Removes the current guest session's saved cart when the consent box is unticked.
+	 *
+	 * Consent can be withdrawn as easily as it was given, so unticking the box
+	 * deletes the cart row captured under it, with its scheduled reminders and
+	 * events. Only an open guest row for this session is removed: a logged-in
+	 * customer's cart is tracked without this box, and a recovered or completed
+	 * row records a finished order. The response is the same whether or not a
+	 * row existed, so the endpoint reveals nothing about stored carts.
+	 *
+	 * @return void
+	 */
+	public function handle_guest_withdraw() {
+		$nonce = isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '';
+
+		if ( ! wp_verify_nonce( $nonce, 'wcr_capture' ) ) {
+			wcr_log( 'info', 'Guest consent withdrawal rejected.', array( 'code' => 'invalid_nonce' ) );
+			wp_send_json_error(
+				array(
+					'code'    => 'invalid_nonce',
+					'message' => __( 'Your session has expired. Please refresh the page and try again.', 'woo-cart-rescue' ),
+				),
+				403
+			);
+		}
+
+		if ( ! is_user_logged_in() ) {
+			$this->delete_guest_cart();
+		}
+
+		wp_send_json_success( array( 'withdrawn' => true ) );
+	}
+
+	/**
+	 * Deletes the open guest cart row for the current session, with its sends and events.
+	 *
+	 * @return void
+	 */
+	protected function delete_guest_cart() {
+		global $wpdb;
+
+		if ( ! function_exists( 'WC' ) ) {
+			return;
+		}
+
+		$wc       = WC();
+		$cart_key = ( $wc && null !== $wc->session ) ? (string) $wc->session->get_customer_id() : '';
+
+		if ( '' === $cart_key ) {
+			return;
+		}
+
+		$carts  = wcr_table( 'carts' );
+		$sends  = wcr_table( 'sends' );
+		$events = wcr_table( 'events' );
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted whitelisted table names; values are prepared.
+		$cart_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$carts} WHERE cart_key = %s AND user_id IS NULL AND status IN ('active','abandoned')", $cart_key ) );
+
+		if ( 0 === $cart_id ) {
+			return;
+		}
+
+		// Unschedule queued workers first, then remove the rows they would have read.
+		wcr_cancel_pending_sends( $cart_id );
+
+		$deleted = $wpdb->query( $wpdb->prepare( "DELETE FROM {$carts} WHERE id = %d AND user_id IS NULL AND status IN ('active','abandoned')", $cart_id ) );
+
+		if ( ! $deleted ) {
+			return;
+		}
+
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$sends} WHERE cart_id = %d", $cart_id ) );
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$events} WHERE cart_id = %d", $cart_id ) );
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
 
 	/**

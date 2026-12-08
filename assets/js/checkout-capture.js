@@ -55,6 +55,24 @@
 		} );
 	}
 
+	// Unticking the box withdraws consent: the server removes the cart saved
+	// under it, and a later tick saves it again.
+	function onConsentChange() {
+		if ( isConsented() ) {
+			maybeCapture();
+			return;
+		}
+
+		lastSent = '';
+
+		fetch( cfg.ajaxUrl, {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+			body: 'action=wcr_withdraw_guest&nonce=' + encodeURIComponent( cfg.nonce )
+		} ).catch( function () {} );
+	}
+
 	function bind() {
 		var email = document.getElementById( 'billing_email' );
 		var consent = document.getElementById( 'wcr_consent' );
@@ -65,7 +83,7 @@
 		}
 
 		if ( consent ) {
-			consent.addEventListener( 'change', maybeCapture );
+			consent.addEventListener( 'change', onConsentChange );
 		}
 	}
 

@@ -20,10 +20,44 @@
 
 	var lastSent = '';
 	var lastSeen = '';
+	var lastTicked = false;
 	var timer = null;
 
 	function looksLikeEmail( value ) {
 		return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test( value );
+	}
+
+	/**
+	 * Whether the consent box is ticked right now.
+	 */
+	function isTicked() {
+		var checkout;
+
+		try {
+			checkout = data.select( CHECKOUT_STORE );
+		} catch ( e ) {
+			return false;
+		}
+
+		if ( ! checkout || 'function' !== typeof checkout.getAdditionalFields ) {
+			return false;
+		}
+
+		return true === ( checkout.getAdditionalFields() || {} )[ cfg.fieldId ];
+	}
+
+	/**
+	 * Withdraws consent: the server removes the cart saved under it.
+	 */
+	function withdraw() {
+		lastSent = '';
+
+		fetch( cfg.ajaxUrl, {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+			body: 'action=wcr_withdraw_guest&nonce=' + encodeURIComponent( cfg.nonce )
+		} ).catch( function () {} );
 	}
 
 	/**
@@ -93,6 +127,20 @@
 	// subscribe() fires on every store change, so only react when the
 	// consented email actually changes.
 	data.subscribe( function () {
+		var ticked = isTicked();
+
+		// Only a tick being removed withdraws; an untouched box never does.
+		if ( lastTicked && ! ticked ) {
+			if ( timer ) {
+				window.clearTimeout( timer );
+				timer = null;
+			}
+
+			withdraw();
+		}
+
+		lastTicked = ticked;
+
 		var current = consentedEmail().toLowerCase();
 
 		if ( current === lastSeen ) {

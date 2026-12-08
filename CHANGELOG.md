@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A logged-in shopper who empties their cart no longer gets reminders for the old contents. The
   saved contents are cleared and pending sends cancelled; the row stays open so an order already
   awaiting payment can still be attributed, and adding items again tracks the new cart.
+- Unticking the guest consent box at checkout now removes the cart saved under it, with its
+  scheduled reminders, on both the classic checkout and the Checkout block.
 
 - Unsubscribing from an older reminder after the cart was recovered no longer changes the cart to
   `unsubscribed`. The retention purge deletes every cart that is not recovered or anonymized, so

@@ -154,3 +154,24 @@ Errors:
 Side effects on success: upsert into `wcr_carts` keyed by the WC session customer id, with
 `consent = 1`, email, current cart contents JSON, total, currency, `last_activity_at = now`;
 event `captured` on first insert. No cookies are set by the plugin itself.
+
+### Guest consent withdrawal (`POST /wp-admin/admin-ajax.php`)
+
+- Registered for `wp_ajax_wcr_withdraw_guest` and `wp_ajax_nopriv_wcr_withdraw_guest`.
+- Sent by the checkout scripts when the shopper unticks the consent box.
+- Auth: the same `wcr_capture` nonce.
+
+| Field | Required | Rule |
+| --- | --- | --- |
+| `action` | yes | literal `wcr_withdraw_guest` |
+| `nonce` | yes | valid `wcr_capture` nonce |
+
+Success - `200`, whether or not a cart was stored:
+
+```json
+{ "success": true, "data": { "withdrawn": true } }
+```
+
+Errors: `403` `invalid_nonce`. Side effects: for a visitor who is not logged in, the `active` or
+`abandoned` cart row with the session's cart key and no user id is deleted with its sends (queued
+actions unscheduled first) and events.

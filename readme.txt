@@ -47,7 +47,7 @@ No. There are no tracking pixels or remote images. "Opens" is reported as not tr
 
 = Are guest carts tracked without consent? =
 
-Never. A guest cart is recorded only after the guest enters a valid email at checkout and ticks the consent box, which is unchecked by default.
+Never. A guest cart is recorded only after the guest enters a valid email at checkout and ticks the consent box, which is unchecked by default. Unticking the box again removes the saved cart.
 
 = Does it work with the block checkout? =
 
@@ -62,6 +62,7 @@ Coupons are off by default. When you enable them and switch on the coupon toggle
 = Unreleased =
 * Carts are now closed when the order is paid (or put on hold), not when checkout creates it, so a declined payment keeps the reminders going.
 * A logged-in customer who empties their cart no longer gets reminders for it.
+* Unticking the guest consent box at checkout removes the saved cart.
 
 = 1.1.0 =
 * Optional auto-generated recovery coupons: a unique, single-use, expiring WooCommerce coupon per send, exposed through the {coupon_code} email merge tag and applied automatically when the restore link is followed. Expired coupons are removed by the retention cleanup.
