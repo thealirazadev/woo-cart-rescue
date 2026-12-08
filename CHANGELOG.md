@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Unsubscribing from an older reminder after the cart was recovered no longer changes the cart to
+  `unsubscribed`. The retention purge deletes every cart that is not recovered or anonymized, so
+  the recovered order and its revenue disappeared from the report. Only an active or abandoned
+  cart changes status now; the address is opted out either way.
+
 ## [1.1.0] - 2026-07-27
 
 ### Added

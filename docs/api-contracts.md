@@ -91,13 +91,15 @@ POST {home_url}/?wcr_action=unsubscribe&wcr_token={token}   -> unsubscribe
 
 GET or HEAD with a valid token:
 
-- No writes. If the cart is already `unsubscribed`, its address is already opted out, or the cart
-  no longer exists, the confirmed page below is shown; otherwise `200` with the confirmation form,
+- No writes. If the cart is already `unsubscribed`, its address is already opted out or was
+  anonymized, or the cart no longer exists, the confirmed page below is shown; otherwise `200` with the confirmation form,
   which POSTs back to the same URL.
 
 POST with a valid token (idempotent - repeating it changes nothing and shows the same page):
 
-- Cart status `unsubscribed`; pending `wcr_sends` rows `cancelled`; matching
+- Cart status `unsubscribed` when it was `active` or `abandoned` (a `recovered` or `completed`
+  cart keeps its status, so the retention purge never deletes a recovered order's record);
+  pending `wcr_sends` rows `cancelled`; matching
   `wcr_send_step` actions unscheduled; `sha256(lowercased email)` inserted into `wcr_optouts`
   (ignore duplicate); event `unsubscribed` written.
 - Response: `200`, themed confirmation template (`templates/unsubscribe-confirmed.php`):

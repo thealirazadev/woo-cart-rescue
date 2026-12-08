@@ -296,6 +296,55 @@ class WCR_Test_Endpoints extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Unsubscribing from an older email after the cart was recovered keeps the recovery.
+	 *
+	 * The shopper is opted out, but the cart stays recovered: the retention purge
+	 * deletes every cart that is not recovered or anonymized, so a status change
+	 * here would erase the recovered order and its revenue from the report.
+	 *
+	 * @return void
+	 */
+	public function test_unsubscribe_keeps_a_recovered_cart_recovered() {
+		global $wpdb;
+
+		list( $cart_id, , $token ) = $this->seed_with_token( 'recovered' );
+		$wpdb->update(
+			wcr_table( 'carts' ),
+			array(
+				'recovered_order_id' => 123,
+				'recovered_total'    => 5.0,
+				'recovered_at'       => wcr_now(),
+			),
+			array( 'id' => $cart_id )
+		);
+		$endpoints = new WCR_Endpoints();
+
+		$this->assertSame( 'confirm', $endpoints->process_unsubscribe( $token, 'GET' ) );
+		$this->assertSame( 'done', $endpoints->process_unsubscribe( $token, 'POST' ) );
+
+		$cart = wcr_get_cart( $cart_id );
+		$this->assertSame( 'recovered', $cart->status );
+		$this->assertSame( 123, (int) $cart->recovered_order_id );
+		$this->assertTrue( wcr_is_opted_out( 'shopper@example.com' ) );
+		$this->assertSame( 'done', $endpoints->process_unsubscribe( $token, 'GET' ) );
+	}
+
+	/**
+	 * A cart closed by an order stays completed; only the opt-out is recorded.
+	 *
+	 * @return void
+	 */
+	public function test_unsubscribe_leaves_a_completed_cart_completed() {
+		list( $cart_id, , $token ) = $this->seed_with_token( 'completed' );
+		$endpoints                 = new WCR_Endpoints();
+
+		$this->assertSame( 'done', $endpoints->process_unsubscribe( $token, 'POST' ) );
+
+		$this->assertSame( 'completed', wcr_get_cart( $cart_id )->status );
+		$this->assertTrue( wcr_is_opted_out( 'shopper@example.com' ) );
+	}
+
+	/**
 	 * An invalid token never reaches the form or the opt-out list, whatever the method.
 	 *
 	 * @return void

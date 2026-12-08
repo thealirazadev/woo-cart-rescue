@@ -96,7 +96,8 @@ class WCR_Endpoints {
 	 * Whether there is nothing left to unsubscribe for this cart.
 	 *
 	 * True when the cart is gone (purged by retention), already unsubscribed,
-	 * or its address is already on the opt-out list.
+	 * holds no address any more (anonymized), or its address is already on the
+	 * opt-out list.
 	 *
 	 * @param object|null $cart Cart row.
 	 * @return bool
@@ -110,7 +111,7 @@ class WCR_Endpoints {
 			return true;
 		}
 
-		return ! empty( $cart->email ) && wcr_is_opted_out( $cart->email );
+		return empty( $cart->email ) || wcr_is_opted_out( $cart->email );
 	}
 
 	/**
@@ -118,6 +119,11 @@ class WCR_Endpoints {
 	 *
 	 * The cart status is set before cancelling sends so an in-flight worker's
 	 * recheck sees the non-abandoned state and stops.
+	 *
+	 * Only an open (active or abandoned) cart changes status. A shopper often
+	 * unsubscribes from an older email after buying; a recovered cart has to stay
+	 * recovered, or the retention purge, which deletes every cart that is not
+	 * recovered or anonymized, would erase the recovered order from the report.
 	 *
 	 * @param object $cart Cart row.
 	 * @return void
@@ -128,17 +134,15 @@ class WCR_Endpoints {
 		$carts = wcr_table( 'carts' );
 		$now   = wcr_now();
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Status update on a trusted table.
-		$wpdb->update(
-			$carts,
-			array(
-				'status'     => 'unsubscribed',
-				'updated_at' => $now,
-			),
-			array( 'id' => absint( $cart->id ) ),
-			array( '%s', '%s' ),
-			array( '%d' )
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted whitelisted table name; values are prepared.
+		$wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$carts} SET status = 'unsubscribed', updated_at = %s WHERE id = %d AND status IN ('active','abandoned')",
+				$now,
+				absint( $cart->id )
+			)
 		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		wcr_cancel_pending_sends( (int) $cart->id );
 

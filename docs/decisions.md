@@ -96,9 +96,9 @@ open statuses, so a cart is never attributed twice.
 
 ## 8. Opt-outs are stored as email hashes and outlive the cart
 
-An unsubscribe sets the cart to `unsubscribed`, cancels its pending sends, and inserts
-`sha256(lowercased, trimmed email)` into `wcr_optouts` with `INSERT IGNORE` on a unique key, which
-makes repeat clicks harmless. No plaintext address is kept. Capture, the sweep, and the send-time
+An unsubscribe sets an open cart to `unsubscribed` (a recovered or completed cart keeps its status),
+cancels its pending sends, and inserts `sha256(lowercased, trimmed email)` into `wcr_optouts` with
+`INSERT IGNORE` on a unique key, which makes repeat clicks harmless. No plaintext address is kept. Capture, the sweep, and the send-time
 recheck all consult this table, so the suppression survives retention purges and anonymization of
 the original cart. A flag on the cart row was rejected because it would disappear with the row and
 quietly re-enable mail to that address.
