@@ -16,7 +16,7 @@ Consent-gated abandoned cart recovery for WooCommerce with signed restore links,
 
 WooCommerce Cart Rescue recovers abandoned checkouts without a SaaS or an external email platform. It records the cart of every logged-in customer automatically, and the cart of a guest only after they enter an email at checkout and tick an explicit, unchecked-by-default consent box. A recurring Action Scheduler sweep marks a cart abandoned after a configurable idle window, then sends up to three recovery emails on configurable delays through the store's own WooCommerce mailer.
 
-Each email carries an HMAC-signed, expiring, single-use restore link that rebuilds the cart and lands the shopper on checkout, plus an unsubscribe link that stops the sequence immediately. The moment an order is placed the remaining sequence is cancelled, including a step already dispatched to a worker. Orders placed through a restore link within an attribution window are counted as recovered, and an admin report shows carts abandoned, emails sent per step, recovered orders, recovered revenue, and recovery rate.
+Each email carries an HMAC-signed, expiring, single-use restore link that rebuilds the cart and lands the shopper on checkout, plus an unsubscribe link that stops the sequence immediately. The moment an order is paid (or put on hold for an offline payment) the remaining sequence is cancelled, including a step already dispatched to a worker; an order whose payment fails keeps the reminders going. Orders placed through a restore link within an attribution window are counted as recovered, and an admin report shows carts abandoned, emails sent per step, recovered orders, recovered revenue, and recovery rate.
 
 Privacy is a first-class concern: no open or click tracking pixels, a documented retention schedule that purges or anonymizes stale cart data, and full integration with the WordPress personal-data export and erase tools.
 
@@ -27,7 +27,7 @@ Privacy is a first-class concern: no open or click tracking pixels, a documented
 * Up to three recovery email steps, each with its own enable toggle, delay, subject, and heading.
 * Optional auto-generated recovery coupons: a unique, single-use, expiring coupon per send, shown via a merge tag and applied automatically when the restore link is followed.
 * HMAC-SHA256 signed restore links: expiring, single-use, and invalidated by order completion or unsubscribe.
-* Automatic cancellation on order placement, race-safe against in-flight sends.
+* Automatic cancellation once the order is paid, race-safe against in-flight sends.
 * Recovery attribution and an admin report with recovered revenue.
 * GDPR data lifecycle: retention cleanup, anonymization, exporter and eraser, clean uninstall.
 * HPOS (custom order tables) compatible.
@@ -58,6 +58,9 @@ Yes. The guest consent checkbox appears on both the classic shortcode checkout a
 Coupons are off by default. When you enable them and switch on the coupon toggle for a step, each send of that step generates its own unique WooCommerce coupon with a usage limit of one and an expiry set from the validity window you choose. The code appears in the email through the {coupon_code} merge tag and is applied to the cart automatically when the shopper follows the restore link. Expired auto-generated coupons are removed by the daily cleanup.
 
 == Changelog ==
+
+= Unreleased =
+* Carts are now closed when the order is paid (or put on hold), not when checkout creates it, so a declined payment keeps the reminders going.
 
 = 1.1.0 =
 * Optional auto-generated recovery coupons: a unique, single-use, expiring WooCommerce coupon per send, exposed through the {coupon_code} email merge tag and applied automatically when the restore link is followed. Expired coupons are removed by the retention cleanup.

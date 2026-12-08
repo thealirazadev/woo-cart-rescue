@@ -87,12 +87,22 @@ what its name says, that step 1 keeps its single `sent` row and only step 2 is n
 
 ## 7. Recovery is attributed only inside a window
 
-When an order is processed for a cart that is still `active` or `abandoned`, the plugin checks the
-session for restore keys. If the order follows a restore click for the same cart and is inside the
-configurable attribution window (0 to 365 days), the cart is marked `recovered` with the order id,
-total, and time, and the order gets `_wcr_recovered_cart_id` meta. Otherwise the cart is simply
-`completed`. Either way pending sends are cancelled. Both transitions are conditional updates on the
-open statuses, so a cart is never attributed twice.
+When checkout creates an order, the plugin checks the session for restore keys and stores the cart
+on the order (`_wcr_cart_id`). If the order follows a restore click for the same cart and is inside
+the configurable attribution window (0 to 365 days), the restore send is stored too
+(`_wcr_recovery_send_id`). Nothing is closed yet. When the order reaches a purchase status (paid,
+or `on-hold` for offline payments; see `wcr_purchase_order_statuses`), a cart that is still
+`active` or `abandoned` is marked `recovered` with the order id, total, and time, and the order gets
+`_wcr_recovered_cart_id` meta, or is simply `completed` when no send was stored. Either way pending
+sends are cancelled. Both transitions are conditional updates on the open statuses, so a cart is
+never attributed twice.
+
+Closing at order creation, as earlier versions did, stopped the reminders for shoppers whose card
+was declined or who left the gateway's page, who are the people the sequence is for. The cart is
+stored on the order rather than read from the session at payment time because redirect gateways
+confirm payment in a callback that has no shopper session. Orders created before this change carry
+no stored cart; they are matched by user id, then billing email, when they are paid, and the
+current session is never consulted there because the request may be an admin's or a gateway's.
 
 ## 8. Opt-outs are stored as email hashes and outlive the cart
 

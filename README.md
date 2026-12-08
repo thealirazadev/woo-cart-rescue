@@ -114,7 +114,7 @@ scheduled action, is always authoritative and is reconciled at run time.
 
 Clicking a restore link rebuilds the session cart, marks the token used, and returns the cart row to
 `active` with a fresh `last_activity_at`. A restored cart is a live shopping session again: if the
-shopper completes checkout the order hook attributes and closes it; if they wander off, the sweep
+shopper pays for the order the order hook attributes and closes it; if they wander off, the sweep
 re-abandons it after the idle window and the sequence resumes at the first unsent step rather than
 repeating one already delivered. Rejected: leaving the cart `abandoned` after a restore, which would
 let the in-flight sequence keep firing against someone actively shopping.
@@ -128,7 +128,7 @@ expiry, and the single-use claim is an atomic `UPDATE ... WHERE token_used_at IS
 dedicated rather than a `wp_salt()` derivative so unrelated salt rotation never invalidates every
 outstanding link. Sends are race-safe by construction: the worker claims a row with
 `UPDATE ... WHERE status = 'scheduled'`, then rechecks cart state as late as possible before
-dispatch, and both the order-placed and unsubscribe paths flip the cart status *before* cancelling
+dispatch, and both the order-paid and unsubscribe paths flip the cart status *before* cancelling
 sends so an in-flight worker stops itself. Rejected: distributed locks or a queue broker - the
 conditional-update pattern is sufficient and adds no infrastructure.
 

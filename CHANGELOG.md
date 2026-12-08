@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A cart is now marked completed or recovered when its order becomes a purchase (a paid status or
+  `on-hold`, the same `wcr_purchase_order_statuses` list the sweep uses), not when checkout creates
+  the order. A declined card or a shopper who leaves the payment page keeps the reminders going.
+  The cart and, inside the attribution window, the restore send are stored on the order at checkout
+  (`_wcr_cart_id`, `_wcr_recovery_send_id`), so attribution holds when a gateway confirms the
+  payment later without the shopper's session. Orders placed before the update are matched by user
+  or email when they are paid.
+
 ### Fixed
 
 - Unsubscribing from an older reminder after the cart was recovered no longer changes the cart to

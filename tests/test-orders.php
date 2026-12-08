@@ -77,7 +77,24 @@ class WCR_Test_Orders extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Placing an order for the cart email completes it and cancels the send.
+	 * Takes the payment for an order: moves it to processing, as a gateway does.
+	 *
+	 * The plugin's own order handler is registered at load, so the status change
+	 * reaches it through woocommerce_order_status_changed.
+	 *
+	 * @param WC_Order $order Order.
+	 * @return WC_Order Fresh copy of the paid order.
+	 */
+	protected function pay( $order ) {
+		$order = wc_get_order( $order->get_id() );
+		$order->set_status( 'processing' );
+		$order->save();
+
+		return wc_get_order( $order->get_id() );
+	}
+
+	/**
+	 * Paying for an order placed for the cart email completes it and cancels the send.
 	 *
 	 * @return void
 	 */
@@ -93,6 +110,7 @@ class WCR_Test_Orders extends WP_UnitTestCase {
 		$order->save();
 
 		( new WCR_Orders() )->on_order_processed( $order->get_id() );
+		$this->pay( $order );
 
 		$this->assertSame( 'completed', wcr_get_cart( $cart_id )->status );
 		$this->assertSame( 'cancelled', wcr_get_send( $send_id )->status );
@@ -109,10 +127,11 @@ class WCR_Test_Orders extends WP_UnitTestCase {
 
 		$this->assertSame( 10, has_action( 'woocommerce_checkout_order_processed', array( $orders, 'on_order_processed' ) ) );
 		$this->assertSame( 10, has_action( 'woocommerce_store_api_checkout_order_processed', array( $orders, 'on_order_processed' ) ) );
+		$this->assertSame( 10, has_action( 'woocommerce_order_status_changed', array( $orders, 'on_order_status_changed' ) ) );
 	}
 
 	/**
-	 * A block checkout order, passed as an object, completes the cart and cancels the send.
+	 * A paid block checkout order, passed as an object, completes the cart and cancels the send.
 	 *
 	 * @return void
 	 */
@@ -128,13 +147,14 @@ class WCR_Test_Orders extends WP_UnitTestCase {
 		$order->save();
 
 		( new WCR_Orders() )->on_order_processed( $order );
+		$this->pay( $order );
 
 		$this->assertSame( 'completed', wcr_get_cart( $cart_id )->status );
 		$this->assertSame( 'cancelled', wcr_get_send( $send_id )->status );
 	}
 
 	/**
-	 * Running the handler twice for one order leaves a single completion event.
+	 * Running the checkout handler twice and changing the paid status again leaves one event.
 	 *
 	 * @return void
 	 */
@@ -153,6 +173,10 @@ class WCR_Test_Orders extends WP_UnitTestCase {
 		$handler = new WCR_Orders();
 		$handler->on_order_processed( $order );
 		$handler->on_order_processed( $order->get_id() );
+
+		$paid = $this->pay( $order );
+		$paid->set_status( 'completed' );
+		$paid->save();
 
 		$table = wcr_table( 'events' );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Test assertion against a trusted table.
@@ -193,6 +217,7 @@ class WCR_Test_Orders extends WP_UnitTestCase {
 		$order->save();
 
 		( new WCR_Orders() )->on_order_processed( $order->get_id() );
+		$this->pay( $order );
 
 		$this->assertSame( 'abandoned', wcr_get_cart( $cart_id )->status );
 		$this->assertSame( 'scheduled', wcr_get_send( $send_id )->status );
@@ -230,6 +255,7 @@ class WCR_Test_Orders extends WP_UnitTestCase {
 		$order->save();
 
 		( new WCR_Orders() )->on_order_processed( $order->get_id() );
+		$this->pay( $order );
 
 		$cart = wcr_get_cart( $cart_id );
 		$this->assertSame( 'recovered', $cart->status );
@@ -259,6 +285,7 @@ class WCR_Test_Orders extends WP_UnitTestCase {
 		$order->save();
 
 		( new WCR_Orders() )->on_order_processed( $order->get_id() );
+		$this->pay( $order );
 
 		$this->assertSame( 'completed', wcr_get_cart( $cart_id )->status );
 	}
@@ -282,12 +309,13 @@ class WCR_Test_Orders extends WP_UnitTestCase {
 		$order->save();
 
 		( new WCR_Orders() )->on_order_processed( $order->get_id() );
+		$this->pay( $order );
 
 		$this->assertSame( 'completed', wcr_get_cart( $cart_id )->status );
 	}
 
 	/**
-	 * An order placed while a send is still scheduled stops it from mailing.
+	 * An order paid while a send is still scheduled stops it from mailing.
 	 *
 	 * Mirrors the documented race: the order handler flips the cart off abandoned and
 	 * cancels the send before the worker runs, so the worker finds a non-scheduled row
@@ -314,6 +342,7 @@ class WCR_Test_Orders extends WP_UnitTestCase {
 		$order->save();
 
 		( new WCR_Orders() )->on_order_processed( $order->get_id() );
+		$this->pay( $order );
 
 		// The worker fires after the order has already cancelled the send.
 		( new WCR_Sender() )->handle( $send_id );
@@ -326,7 +355,7 @@ class WCR_Test_Orders extends WP_UnitTestCase {
 	}
 
 	/**
-	 * A later pending step is cancelled when an order is placed.
+	 * A later pending step is cancelled when an order is paid.
 	 *
 	 * @return void
 	 */
@@ -357,10 +386,94 @@ class WCR_Test_Orders extends WP_UnitTestCase {
 		$order->save();
 
 		( new WCR_Orders() )->on_order_processed( $order->get_id() );
+		$this->pay( $order );
 
 		$table = wcr_table( 'sends' );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Test assertion against a trusted table.
 		$step_three = $wpdb->get_var( $wpdb->prepare( "SELECT status FROM {$table} WHERE cart_id = %d AND step = %d", $cart_id, 3 ) );
 		$this->assertSame( 'cancelled', $step_three );
+	}
+
+	/**
+	 * An order that is placed but not paid leaves the cart open and its reminder scheduled.
+	 *
+	 * @return void
+	 */
+	public function test_unpaid_order_keeps_cart_open() {
+		if ( ! function_exists( 'wc_create_order' ) ) {
+			$this->markTestSkipped( 'WooCommerce order helpers unavailable.' );
+		}
+
+		list( $cart_id, $send_id ) = $this->seed( 'unpaid@example.com' );
+
+		$order = wc_create_order();
+		$order->set_billing_email( 'unpaid@example.com' );
+		$order->save();
+
+		( new WCR_Orders() )->on_order_processed( $order->get_id() );
+
+		$this->assertSame( 'abandoned', wcr_get_cart( $cart_id )->status );
+		$this->assertSame( 'scheduled', wcr_get_send( $send_id )->status );
+		$this->assertSame( $cart_id, (int) wc_get_order( $order->get_id() )->get_meta( '_wcr_cart_id' ) );
+	}
+
+	/**
+	 * A failed payment keeps the reminders going.
+	 *
+	 * @return void
+	 */
+	public function test_failed_payment_keeps_reminders() {
+		if ( ! function_exists( 'wc_create_order' ) ) {
+			$this->markTestSkipped( 'WooCommerce order helpers unavailable.' );
+		}
+
+		list( $cart_id, $send_id ) = $this->seed( 'declined@example.com' );
+
+		$order = wc_create_order();
+		$order->set_billing_email( 'declined@example.com' );
+		$order->save();
+
+		( new WCR_Orders() )->on_order_processed( $order->get_id() );
+
+		$failed = wc_get_order( $order->get_id() );
+		$failed->set_status( 'failed' );
+		$failed->save();
+
+		$this->assertSame( 'abandoned', wcr_get_cart( $cart_id )->status );
+		$this->assertSame( 'scheduled', wcr_get_send( $send_id )->status );
+	}
+
+	/**
+	 * Attribution taken at checkout holds when the payment is confirmed without a session.
+	 *
+	 * @return void
+	 */
+	public function test_recovery_attribution_survives_until_payment() {
+		if ( ! function_exists( 'wc_create_order' ) ) {
+			$this->markTestSkipped( 'WooCommerce order helpers unavailable.' );
+		}
+
+		list( $cart_id, $send_id ) = $this->seed( 'later@example.com' );
+
+		$this->init_session();
+		WC()->session->set( 'wcr_recovery_cart_id', $cart_id );
+		WC()->session->set( 'wcr_recovery_send_id', $send_id );
+		WC()->session->set( 'wcr_recovery_expires', time() + HOUR_IN_SECONDS );
+
+		$order = wc_create_order();
+		$order->set_billing_email( 'later@example.com' );
+		$order->save();
+
+		( new WCR_Orders() )->on_order_processed( $order->get_id() );
+		$this->assertSame( 'abandoned', wcr_get_cart( $cart_id )->status );
+
+		// A gateway callback confirms the payment in a request with no shopper session.
+		WC()->session = null;
+		$this->pay( $order );
+		$this->init_session();
+
+		$cart = wcr_get_cart( $cart_id );
+		$this->assertSame( 'recovered', $cart->status );
+		$this->assertSame( (int) $order->get_id(), (int) $cart->recovered_order_id );
 	}
 }
