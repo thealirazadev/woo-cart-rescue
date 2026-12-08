@@ -142,7 +142,7 @@ class WCR_Email_Recovery extends WC_Email {
 
 		$first_name = ( '' !== trim( (string) $args['first_name'] ) ) ? $args['first_name'] : __( 'there', 'woo-cart-rescue' );
 
-		list( $items, $extra_items ) = $this->build_items( (array) $args['cart_contents'] );
+		list( $items, $extra_items ) = $this->build_items( (array) $args['cart_contents'], (string) $args['currency'] );
 
 		$cart_total = wc_price( (float) $args['cart_total'], array( 'currency' => (string) $args['currency'] ) );
 
@@ -251,10 +251,14 @@ class WCR_Email_Recovery extends WC_Email {
 	/**
 	 * Builds the display item list from stored cart contents, capped at 20.
 	 *
-	 * @param array $contents Decoded cart contents.
+	 * Line totals are shown in the currency the cart was captured in, like the cart total, so a
+	 * store that sells in several currencies does not mix symbols in one email.
+	 *
+	 * @param array  $contents Decoded cart contents.
+	 * @param string $currency Currency code the cart was captured in; empty for the store currency.
 	 * @return array{0:array,1:int} Rendered items and the overflow count.
 	 */
-	protected function build_items( $contents ) {
+	protected function build_items( $contents, $currency = '' ) {
 		$items       = array();
 		$rendered    = 0;
 		$total_count = count( $contents );
@@ -282,7 +286,7 @@ class WCR_Email_Recovery extends WC_Email {
 			$items[] = array(
 				'name'     => $name,
 				'quantity' => isset( $line['quantity'] ) ? (int) $line['quantity'] : 0,
-				'total'    => wc_price( isset( $line['line_total'] ) ? (float) $line['line_total'] : 0 ),
+				'total'    => wc_price( isset( $line['line_total'] ) ? (float) $line['line_total'] : 0, array( 'currency' => (string) $currency ) ),
 			);
 
 			++$rendered;
