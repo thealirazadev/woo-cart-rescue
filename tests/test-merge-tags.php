@@ -58,6 +58,23 @@ class WCR_Test_Merge_Tags extends TestCase {
 	}
 
 	/**
+	 * A value is inserted as written, even when it contains another tag.
+	 *
+	 * @return void
+	 */
+	public function test_tags_inside_values_are_not_expanded() {
+		$out = wcr_render_merge_tags(
+			'Hi {customer_first_name}, use {coupon_code}.',
+			array(
+				'customer_first_name' => '{coupon_code}',
+				'coupon_code'         => 'SAVE10',
+			)
+		);
+
+		$this->assertSame( 'Hi {coupon_code}, use SAVE10.', $out );
+	}
+
+	/**
 	 * A url value is substituted verbatim.
 	 *
 	 * @return void

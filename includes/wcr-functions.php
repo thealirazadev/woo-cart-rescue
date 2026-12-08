@@ -924,15 +924,15 @@ function wcr_render_merge_tags( $template, $data ) {
 		return $template;
 	}
 
-	$search  = array();
-	$replace = array();
+	$pairs = array();
 
 	foreach ( $data as $key => $value ) {
-		$search[]  = '{' . $key . '}';
-		$replace[] = (string) $value;
+		$pairs[ '{' . $key . '}' ] = (string) $value;
 	}
 
-	return str_replace( $search, $replace, $template );
+	// One pass: a value that itself contains a {tag} (a shopper's name typed as
+	// "{coupon_code}", say) is inserted as written instead of being expanded by a later tag.
+	return strtr( $template, $pairs );
 }
 
 /**
