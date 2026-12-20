@@ -328,10 +328,6 @@ class WCR_Test_Orders extends WP_UnitTestCase {
 			$this->markTestSkipped( 'WooCommerce order helpers unavailable.' );
 		}
 
-		if ( function_exists( 'reset_phpmailer_instance' ) ) {
-			reset_phpmailer_instance();
-		}
-
 		update_option( 'wcr_token_secret', str_repeat( 'a', 64 ) );
 
 		$this->init_session();
@@ -343,6 +339,12 @@ class WCR_Test_Orders extends WP_UnitTestCase {
 
 		( new WCR_Orders() )->on_order_processed( $order->get_id() );
 		$this->pay( $order );
+
+		// Paying sends WooCommerce's own order emails (new order, processing).
+		// Start counting after them, so only the worker's mail is measured.
+		if ( function_exists( 'reset_phpmailer_instance' ) ) {
+			reset_phpmailer_instance();
+		}
 
 		// The worker fires after the order has already cancelled the send.
 		( new WCR_Sender() )->handle( $send_id );
