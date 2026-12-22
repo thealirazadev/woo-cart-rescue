@@ -193,6 +193,35 @@ class WCR_Test_Capture extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * A new address consented to in a session whose cart was unsubscribed is tracked in a new row.
+	 *
+	 * Left on the unsubscribed row, the new address and cart were stored but never swept.
+	 *
+	 * @return void
+	 */
+	public function test_new_address_after_unsubscribe_starts_a_new_row() {
+		$this->assertTrue( $this->seed_cart(), 'The test product could not be added to the cart.' );
+
+		$capture = new WCR_Capture();
+		$first   = $capture->upsert( 'first@example.com', 0, true );
+		$this->assertGreaterThan( 0, $first );
+
+		( new WCR_Endpoints() )->apply_unsubscribe( wcr_get_cart( $first ) );
+		$this->assertSame( 'unsubscribed', wcr_get_cart( $first )->status );
+
+		$second = $capture->upsert( 'second@example.com', 0, true );
+
+		$this->assertGreaterThan( 0, $second );
+		$this->assertNotSame( $first, $second );
+		$this->assertSame( 'active', wcr_get_cart( $second )->status );
+		$this->assertSame( 'second@example.com', wcr_get_cart( $second )->email );
+
+		$old = wcr_get_cart( $first );
+		$this->assertSame( 'unsubscribed', $old->status );
+		$this->assertSame( 'first@example.com', $old->email );
+	}
+
+	/**
 	 * An opted-out guest gets the success body but no row is written.
 	 *
 	 * @return void

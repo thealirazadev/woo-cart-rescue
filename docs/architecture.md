@@ -99,10 +99,11 @@ job maps non-recovered stale rows to deleted and recovered stale rows to `anonym
 also closes an idle cart it can never mail: `active -> unsubscribed` for an opted-out address and
 `active -> completed` when the customer has made a purchase since the cart was created, so those
 rows do not stay at the head of every oldest-first batch; the send-time recheck applies the same
-purchase rule as `abandoned -> completed`. When a session with a `completed`, `recovered`
-or `anonymized` row builds a new cart, capture moves the old row to the archived key
+purchase rule as `abandoned -> completed`. When a session with a `completed`, `recovered`,
+`anonymized` or `unsubscribed` row builds a new cart, capture moves the old row to the archived key
 `{cart_key}#{id}` and inserts a fresh `active` row, because the session key (a logged-in
-customer's user id) never changes.
+customer's user id) never changes. An unsubscribed row is only reached this way with a different
+address, since capture skips opted-out addresses.
 
 ## Proposed folder / file tree
 

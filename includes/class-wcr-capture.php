@@ -574,8 +574,10 @@ class WCR_Capture {
 		// cart_key is unique and stays the same across orders (a logged-in customer's key is
 		// their user id), so a finished row would otherwise absorb every later cart and never
 		// become active again. Move it to an archived key, keeping its history and recovered
-		// revenue, and start a new row for the new cart.
-		if ( $existing && in_array( $existing->status, array( 'completed', 'recovered', 'anonymized' ), true ) ) {
+		// revenue, and start a new row for the new cart. An unsubscribed row counts as finished
+		// too: callers skip opted-out addresses, so reaching here means a different address was
+		// entered with fresh consent in the same session.
+		if ( $existing && in_array( $existing->status, array( 'completed', 'recovered', 'anonymized', 'unsubscribed' ), true ) ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted whitelisted table name; values are prepared.
 			$archived = $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET cart_key = %s, updated_at = %s WHERE id = %d", $cart_key . '#' . absint( $existing->id ), $now, absint( $existing->id ) ) );
 
