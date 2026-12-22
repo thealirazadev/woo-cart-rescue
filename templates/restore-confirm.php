@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-get_header();
+wcr_page_header();
 ?>
 <div class="wcr-restore" style="max-width:600px;margin:40px auto;padding:0 16px;">
 	<h1><?php esc_html_e( 'Your saved cart is waiting', 'woo-cart-rescue' ); ?></h1>
@@ -26,4 +26,4 @@ get_header();
 	<p><a href="<?php echo esc_url( home_url( '/' ) ); ?>"><?php esc_html_e( 'Return to shop', 'woo-cart-rescue' ); ?></a></p>
 </div>
 <?php
-get_footer();
+wcr_page_footer();

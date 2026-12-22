@@ -1100,3 +1100,98 @@ function wcr_sanitize_settings( $input ) {
 
 	return $clean;
 }
+
+/**
+ * Whether the active theme is a block theme.
+ *
+ * @return bool
+ */
+function wcr_is_block_theme() {
+	return function_exists( 'wp_is_block_theme' ) && function_exists( 'do_blocks' ) && wp_is_block_theme();
+}
+
+/**
+ * Renders the block theme's header and footer template parts once per request.
+ *
+ * They go through the core Template Part block, the way the theme's own
+ * templates include them, so they get the <header> and <footer> landmarks and
+ * the theme's markup. They are rendered before wp_head(), as core's block
+ * template canvas renders the template, so the styles their blocks enqueue
+ * are printed in the head.
+ *
+ * @return array{header:string,footer:string}
+ */
+function wcr_block_theme_parts() {
+	static $parts = array();
+
+	$theme = get_stylesheet();
+
+	if ( ! isset( $parts[ $theme ] ) ) {
+		$parts[ $theme ] = array(
+			'header' => (string) do_blocks( '<!-- wp:template-part {"slug":"header","tagName":"header"} /-->' ),
+			'footer' => (string) do_blocks( '<!-- wp:template-part {"slug":"footer","tagName":"footer"} /-->' ),
+		);
+	}
+
+	return $parts[ $theme ];
+}
+
+/**
+ * Opens one of the plugin's standalone pages (restore confirmation, unsubscribe).
+ *
+ * A classic theme provides header.php through get_header(). A block theme has
+ * no header.php, and get_header() would fall back to core's deprecated
+ * theme-compat header: a deprecation notice and markup that matches no block
+ * theme. Block themes get the document head and the theme's header template
+ * part instead.
+ *
+ * @return void
+ */
+function wcr_page_header() {
+	if ( ! wcr_is_block_theme() ) {
+		get_header();
+		return;
+	}
+
+	$parts = wcr_block_theme_parts();
+	?>
+<!DOCTYPE html>
+<html <?php language_attributes(); ?>>
+<head>
+	<meta charset="<?php bloginfo( 'charset' ); ?>" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<?php if ( ! current_theme_supports( 'title-tag' ) ) : ?>
+		<title><?php echo esc_html( wp_get_document_title() ); ?></title>
+	<?php endif; ?>
+	<?php wp_head(); ?>
+</head>
+<body <?php body_class(); ?>>
+	<?php wp_body_open(); ?>
+<div class="wp-site-blocks">
+	<?php
+	// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Rendered block markup from the theme's own template part.
+	echo $parts['header'];
+}
+
+/**
+ * Closes a page opened with wcr_page_header().
+ *
+ * @return void
+ */
+function wcr_page_footer() {
+	if ( ! wcr_is_block_theme() ) {
+		get_footer();
+		return;
+	}
+
+	$parts = wcr_block_theme_parts();
+
+	// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Rendered block markup from the theme's own template part.
+	echo $parts['footer'];
+	?>
+</div>
+	<?php wp_footer(); ?>
+</body>
+</html>
+	<?php
+}

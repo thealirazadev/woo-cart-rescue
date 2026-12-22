@@ -12,6 +12,7 @@
 			<directory suffix=".php">tests</directory>
 			<exclude>tests/bootstrap.php</exclude>
 			<exclude>tests/wp-stubs.php</exclude>
+			<exclude>tests/fixtures</exclude>
 		</testsuite>
 	</testsuites>
 </phpunit>

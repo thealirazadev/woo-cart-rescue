@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   query, and unschedules the queued reminder actions of the carts it deletes.
 - Erasing a shopper's personal data cancels the reminders still queued for their open carts.
 - The unsubscribe page is kept out of full-page caches and search engines, like the restore page.
+- The restore confirmation and unsubscribe pages render with the theme's header and footer template
+  parts under a block theme. They called `get_header()`, which a block theme cannot answer, so
+  WordPress fell back to its deprecated theme-compat header with a deprecation notice and markup that
+  matched no block theme.
 - A plain-text recovery email whose template override dropped the unsubscribe link gets a text
   unsubscribe line instead of raw HTML.
 - The classic checkout retries a guest capture that the server answered with an error.

@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-get_header();
+wcr_page_header();
 
 $wcr_site_title = get_bloginfo( 'name' );
 $wcr_state      = isset( $wcr_state ) ? (string) $wcr_state : ( ! empty( $wcr_valid ) ? 'done' : 'invalid' );
@@ -49,4 +49,4 @@ $wcr_state      = isset( $wcr_state ) ? (string) $wcr_state : ( ! empty( $wcr_va
 	<p><a href="<?php echo esc_url( home_url( '/' ) ); ?>"><?php esc_html_e( 'Return to shop', 'woo-cart-rescue' ); ?></a></p>
 </div>
 <?php
-get_footer();
+wcr_page_footer();
