@@ -82,6 +82,70 @@ class WCR_Test_Report extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Inserts a recovered cart captured in the given currency.
+	 *
+	 * @param string $key      Unique cart key.
+	 * @param string $currency Currency code.
+	 * @param float  $total    Recovered order total.
+	 * @return void
+	 */
+	protected function seed_recovered( $key, $currency, $total ) {
+		global $wpdb;
+
+		$now = wcr_now();
+
+		$wpdb->insert(
+			wcr_table( 'carts' ),
+			array(
+				'cart_key'           => $key,
+				'email'              => $key . '@example.com',
+				'consent'            => 1,
+				'cart_total'         => $total,
+				'currency'           => $currency,
+				'status'             => 'recovered',
+				'recovered_order_id' => 900,
+				'recovered_total'    => $total,
+				'recovered_at'       => $now,
+				'last_activity_at'   => $now,
+				'created_at'         => $now,
+				'updated_at'         => $now,
+			)
+		);
+	}
+
+	/**
+	 * Revenue recovered in different currencies is reported per currency, never summed.
+	 *
+	 * @return void
+	 */
+	public function test_revenue_is_split_by_currency() {
+		$this->seed_recovered( 'usd-1', 'USD', 50.0 );
+		$this->seed_recovered( 'usd-2', 'USD', 25.0 );
+		$this->seed_recovered( 'eur-1', 'EUR', 20.0 );
+
+		$data = ( new WCR_Admin() )->get_report_data( gmdate( 'Y-m-d' ), gmdate( 'Y-m-d' ) );
+
+		$this->assertEquals(
+			array(
+				'EUR' => 20.0,
+				'USD' => 75.0,
+			),
+			$data['revenue_by_currency']
+		);
+
+		$render = new ReflectionMethod( WCR_Admin::class, 'render_report_tab' );
+		$render->setAccessible( true );
+
+		ob_start();
+		$render->invoke( new WCR_Admin() );
+		$html = ob_get_clean();
+
+		$this->assertStringContainsString( wp_kses_post( wc_price( 20.0, array( 'currency' => 'EUR' ) ) ), $html );
+		$this->assertStringContainsString( wp_kses_post( wc_price( 75.0, array( 'currency' => 'USD' ) ) ), $html );
+		$this->assertStringNotContainsString( wp_kses_post( wc_price( 95.0 ) ), $html );
+	}
+
+	/**
 	 * An empty range reports no data.
 	 *
 	 * @return void

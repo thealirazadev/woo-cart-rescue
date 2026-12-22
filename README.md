@@ -80,7 +80,7 @@ data without a lawful basis and is exactly the pattern this plugin exists to avo
 
 Recovery emails carry a signed restore link and an unsubscribe link and nothing else - no tracking
 pixel, no click-through redirector. The report surfaces outcomes that matter (carts abandoned,
-emails sent per step, recovered orders and revenue, recovery rate) and states plainly that opens are
+emails sent per step, recovered orders and revenue per currency, recovery rate) and states plainly that opens are
 not tracked. Rejected: an open/click pixel. It leaks the shopper's activity to the store for a
 metric that does not change what the sequence does, and it undercuts the plugin's privacy posture.
 

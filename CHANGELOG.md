@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A plain-text recovery email whose template override dropped the unsubscribe link gets a text
   unsubscribe line instead of raw HTML.
 - The classic checkout retries a guest capture that the server answered with an error.
+- The report shows recovered revenue per currency. A store selling in several currencies used to see
+  every recovered total added together and labelled in the store currency.
 - Deactivating the plugin unschedules the recurring sweep and retention cleanup, so Action
   Scheduler no longer records a failed action every 15 minutes while the plugin is inactive.
 - The abandonment sweep and the daily retention cleanup are scheduled again on the next admin page

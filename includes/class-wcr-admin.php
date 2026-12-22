@@ -439,7 +439,13 @@ class WCR_Admin {
 				</li>
 				<li class="wcr-card">
 					<span class="wcr-card-label"><?php esc_html_e( 'Recovered revenue', 'woo-cart-rescue' ); ?></span>
-					<span class="wcr-card-value"><?php echo wp_kses_post( wc_price( $data['revenue'] ) ); ?></span>
+					<?php if ( count( $data['revenue_by_currency'] ) > 1 ) : ?>
+						<?php foreach ( $data['revenue_by_currency'] as $wcr_currency => $wcr_amount ) : ?>
+							<span class="wcr-card-value"><?php echo wp_kses_post( wc_price( $wcr_amount, array( 'currency' => $wcr_currency ) ) ); ?></span>
+						<?php endforeach; ?>
+					<?php else : ?>
+						<span class="wcr-card-value"><?php echo wp_kses_post( wc_price( $data['revenue'], array( 'currency' => (string) key( $data['revenue_by_currency'] ) ) ) ); ?></span>
+					<?php endif; ?>
 				</li>
 				<li class="wcr-card">
 					<span class="wcr-card-label"><?php esc_html_e( 'Recovery rate', 'woo-cart-rescue' ); ?></span>
@@ -500,8 +506,8 @@ class WCR_Admin {
 			$wpdb->prepare( "SELECT COUNT(*) FROM {$carts} WHERE recovered_order_id IS NOT NULL AND recovered_at BETWEEN %s AND %s", $start, $end )
 		);
 
-		$revenue = (float) $wpdb->get_var(
-			$wpdb->prepare( "SELECT COALESCE(SUM(recovered_total),0) FROM {$carts} WHERE recovered_order_id IS NOT NULL AND recovered_at BETWEEN %s AND %s", $start, $end )
+		$revenue_rows = $wpdb->get_results(
+			$wpdb->prepare( "SELECT currency, COALESCE(SUM(recovered_total),0) AS total FROM {$carts} WHERE recovered_order_id IS NOT NULL AND recovered_at BETWEEN %s AND %s GROUP BY currency", $start, $end )
 		);
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
@@ -519,17 +525,36 @@ class WCR_Admin {
 			}
 		}
 
+		// Carts are captured in the shopper's currency, so a store that sells in several
+		// currencies gets one revenue figure per currency instead of a meaningless sum.
+		$store_currency      = function_exists( 'get_woocommerce_currency' ) ? (string) get_woocommerce_currency() : '';
+		$revenue_by_currency = array();
+
+		foreach ( (array) $revenue_rows as $row ) {
+			$currency = ( '' !== (string) $row->currency ) ? (string) $row->currency : $store_currency;
+
+			if ( ! isset( $revenue_by_currency[ $currency ] ) ) {
+				$revenue_by_currency[ $currency ] = 0.0;
+			}
+
+			$revenue_by_currency[ $currency ] += (float) $row->total;
+		}
+
+		ksort( $revenue_by_currency );
+
+		$revenue    = (float) array_sum( $revenue_by_currency );
 		$sent_total = array_sum( $sent_by_step );
 		$rate       = $abandoned > 0 ? round( ( $recovered / $abandoned ) * 100, 1 ) : 0.0;
 
 		return array(
-			'has_data'     => ( $abandoned > 0 || $sent_total > 0 || $recovered > 0 ),
-			'abandoned'    => $abandoned,
-			'sent_total'   => $sent_total,
-			'sent_by_step' => $sent_by_step,
-			'recovered'    => $recovered,
-			'revenue'      => $revenue,
-			'rate'         => $rate,
+			'has_data'            => ( $abandoned > 0 || $sent_total > 0 || $recovered > 0 ),
+			'abandoned'           => $abandoned,
+			'sent_total'          => $sent_total,
+			'sent_by_step'        => $sent_by_step,
+			'recovered'           => $recovered,
+			'revenue'             => $revenue,
+			'revenue_by_currency' => $revenue_by_currency,
+			'rate'                => $rate,
 		);
 	}
 }
