@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The schema version option is autoloaded. The plugin reads it on every request, and it cost a
+  database query on every page load of a site without a persistent object cache.
 - The daily retention purge works through stale carts in batches of 500 instead of one unbounded
   query, and unschedules the queued reminder actions of the carts it deletes.
 - Erasing a shopper's personal data cancels the reminders still queued for their open carts.
