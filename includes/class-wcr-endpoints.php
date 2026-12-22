@@ -489,7 +489,11 @@ class WCR_Endpoints {
 	}
 
 	/**
-	 * Returns a cart row to active with fresh activity.
+	 * Returns an open cart row to active with fresh activity.
+	 *
+	 * Conditional on the cart still being open: the restore validated the cart
+	 * a moment earlier, but an order or an unsubscribe can close it before this
+	 * runs, and a closed cart must not be reopened into the sweep.
 	 *
 	 * @param int $cart_id Cart row id.
 	 * @return void
@@ -500,18 +504,16 @@ class WCR_Endpoints {
 		$table = wcr_table( 'carts' );
 		$now   = wcr_now();
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Status update on a trusted table.
-		$updated = $wpdb->update(
-			$table,
-			array(
-				'status'           => 'active',
-				'last_activity_at' => $now,
-				'updated_at'       => $now,
-			),
-			array( 'id' => absint( $cart_id ) ),
-			array( '%s', '%s', '%s' ),
-			array( '%d' )
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted whitelisted table name; values are prepared.
+		$updated = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$table} SET status = 'active', last_activity_at = %s, updated_at = %s WHERE id = %d AND status IN ('active','abandoned')",
+				$now,
+				$now,
+				absint( $cart_id )
+			)
 		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		if ( false === $updated ) {
 			wcr_log( 'error', 'Failed to reactivate a restored cart.', array( 'cart_id' => absint( $cart_id ) ) );

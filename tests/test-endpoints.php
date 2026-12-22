@@ -95,6 +95,42 @@ class WCR_Test_Endpoints extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A cart closed while the restore runs (an order paid in another request) stays closed.
+	 *
+	 * @return void
+	 */
+	public function test_restore_does_not_reopen_a_cart_closed_mid_restore() {
+		list( $cart_id, , $token ) = $this->seed_with_token( 'abandoned' );
+
+		$endpoints = new class() extends WCR_Endpoints {
+			/**
+			 * Cart row id to close while the restore is in progress.
+			 *
+			 * @var int
+			 */
+			public $close_cart_id = 0;
+
+			/**
+			 * Stands in for the cart rebuild and closes the cart, as a concurrent order would.
+			 *
+			 * @param object $cart Cart row.
+			 * @return void
+			 */
+			protected function rebuild_cart( $cart ) {
+				unset( $cart );
+				wcr_close_cart( $this->close_cart_id, 'completed', 'order_completed', 'test', array( 'abandoned' ) );
+			}
+		};
+
+		$endpoints->close_cart_id = $cart_id;
+
+		$result = $endpoints->process_restore( $token, 'POST' );
+
+		$this->assertSame( 'restored', $result['state'] );
+		$this->assertSame( 'completed', wcr_get_cart( $cart_id )->status );
+	}
+
+	/**
 	 * A valid token validates, and reuse is rejected after it is marked used.
 	 *
 	 * @return void
