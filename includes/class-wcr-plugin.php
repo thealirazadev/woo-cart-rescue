@@ -49,6 +49,12 @@ class WCR_Plugin {
 
 		if ( class_exists( 'WCR_Install' ) ) {
 			WCR_Install::run_migrations();
+
+			// Activation schedules the sweep and the retention cleanup only on the site it runs on,
+			// and a deleted recurring action never comes back, so admin page loads restore them.
+			if ( is_admin() && ! wp_doing_ajax() ) {
+				add_action( 'admin_init', array( 'WCR_Install', 'schedule_actions' ) );
+			}
 		}
 
 		$this->init_components();

@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The abandonment sweep and the daily retention cleanup are scheduled again on the next admin page
+  load when they are missing: on sites of a network where the plugin was network-activated, and
+  after the actions were deleted from the Scheduled Actions screen. Before, carts on those sites
+  were captured but never swept, mailed or purged.
 - Deleting the plugin on a multisite network removes its tables, options and scheduled actions from
   every site, not only the site it is deleted from.
 - A logged-in shopper who empties their cart no longer gets reminders for the old contents. The

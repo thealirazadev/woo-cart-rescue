@@ -33,6 +33,9 @@ class WCR_Install {
 	/**
 	 * Registers the recurring sweep and daily cleanup actions, avoiding duplicates.
 	 *
+	 * Runs on activation and on admin page loads, so a network-activated site, or one whose
+	 * actions were deleted from the Scheduled Actions screen, gets them back.
+	 *
 	 * @return void
 	 */
 	public static function schedule_actions() {
@@ -57,7 +60,7 @@ class WCR_Install {
 			return;
 		}
 
-		$action_id = as_schedule_recurring_action( time() + $interval, $interval, $hook, array(), 'woo-cart-rescue' );
+		$action_id = as_schedule_recurring_action( time() + $interval, $interval, $hook, array(), 'woo-cart-rescue', true );
 
 		if ( ! $action_id ) {
 			wcr_log( 'error', 'Failed to schedule a recurring action.', array( 'hook' => $hook ) );
