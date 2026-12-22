@@ -173,4 +173,118 @@ class WCR_Test_Restore_Confirm extends WP_UnitTestCase {
 		$this->assertNull( wcr_get_send( $send_id )->token_used_at );
 		$this->assertSame( 0, $this->restore_events( $cart_id ) );
 	}
+
+	/**
+	 * Runs the protected restore method resolution with the given request headers.
+	 *
+	 * @param array $server Values to place in $_SERVER for the call.
+	 * @return string
+	 */
+	protected function restore_method_with( $server ) {
+		$keys   = array( 'REQUEST_METHOD', 'HTTP_SEC_FETCH_SITE', 'HTTP_ORIGIN', 'HTTP_HOST' );
+		$backup = array();
+
+		foreach ( $keys as $key ) {
+			$backup[ $key ] = isset( $_SERVER[ $key ] ) ? $_SERVER[ $key ] : null; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- Test bookkeeping.
+			unset( $_SERVER[ $key ] );
+		}
+
+		foreach ( $server as $key => $value ) {
+			$_SERVER[ $key ] = $value;
+		}
+
+		$method = new ReflectionMethod( WCR_Endpoints::class, 'restore_request_method' );
+		$method->setAccessible( true );
+		$result = $method->invoke( new WCR_Endpoints() );
+
+		foreach ( $backup as $key => $value ) {
+			if ( null === $value ) {
+				unset( $_SERVER[ $key ] );
+			} else {
+				$_SERVER[ $key ] = $value;
+			}
+		}
+
+		return $result;
+	}
+
+	/**
+	 * A POST that another site submitted only gets the confirmation page.
+	 *
+	 * @return void
+	 */
+	public function test_cross_site_post_is_downgraded_to_confirmation() {
+		$this->assertSame(
+			'GET',
+			$this->restore_method_with(
+				array(
+					'REQUEST_METHOD'      => 'POST',
+					'HTTP_SEC_FETCH_SITE' => 'cross-site',
+				)
+			)
+		);
+
+		$this->assertSame(
+			'GET',
+			$this->restore_method_with(
+				array(
+					'REQUEST_METHOD' => 'POST',
+					'HTTP_ORIGIN'    => 'https://attacker.example',
+				)
+			)
+		);
+
+		$this->assertSame(
+			'GET',
+			$this->restore_method_with(
+				array(
+					'REQUEST_METHOD' => 'POST',
+					'HTTP_ORIGIN'    => 'null',
+				)
+			)
+		);
+	}
+
+	/**
+	 * The confirmation page's own POST, and clients that send no origin headers, still restore.
+	 *
+	 * @return void
+	 */
+	public function test_same_site_post_still_restores() {
+		$home = (string) wp_parse_url( home_url(), PHP_URL_HOST );
+
+		$this->assertSame(
+			'POST',
+			$this->restore_method_with(
+				array(
+					'REQUEST_METHOD'      => 'POST',
+					'HTTP_SEC_FETCH_SITE' => 'same-origin',
+				)
+			)
+		);
+
+		$this->assertSame(
+			'POST',
+			$this->restore_method_with(
+				array(
+					'REQUEST_METHOD' => 'POST',
+					'HTTP_ORIGIN'    => 'https://' . $home,
+				)
+			)
+		);
+
+		$this->assertSame(
+			'POST',
+			$this->restore_method_with(
+				array(
+					'REQUEST_METHOD' => 'POST',
+					'HTTP_ORIGIN'    => 'https://shop.alias.example',
+					'HTTP_HOST'      => 'shop.alias.example',
+				)
+			)
+		);
+
+		$this->assertSame( 'POST', $this->restore_method_with( array( 'REQUEST_METHOD' => 'POST' ) ) );
+		$this->assertSame( 'GET', $this->restore_method_with( array( 'REQUEST_METHOD' => 'GET' ) ) );
+	}
 }

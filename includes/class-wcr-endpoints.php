@@ -289,8 +289,57 @@ class WCR_Endpoints {
 	 */
 	protected function restore_request_method() {
 		$method = isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_key( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : '';
+		$method = '' !== $method ? strtoupper( $method ) : 'GET';
 
-		return '' !== $method ? strtoupper( $method ) : 'GET';
+		// A restore replaces the visitor's cart and can fill their billing email with the
+		// address the link was sent to. Another site could auto-submit a form that POSTs its
+		// own restore link into a visitor's session, so a cross-site POST is treated like a
+		// GET: it only shows the confirmation page, whose button posts from this site.
+		if ( 'POST' === $method && $this->is_cross_site_request() ) {
+			wcr_log( 'info', 'Cross-site restore POST shown the confirmation page.', array( 'code' => 'cross_site' ) );
+			return 'GET';
+		}
+
+		return $method;
+	}
+
+	/**
+	 * Whether the browser says the current request was sent from another site.
+	 *
+	 * Uses the Fetch Metadata header when the browser sends it, and otherwise
+	 * compares the Origin header with this site's host. A request with neither
+	 * header (an older browser, or a non-browser client) is not treated as
+	 * cross-site.
+	 *
+	 * @return bool
+	 */
+	protected function is_cross_site_request() {
+		$fetch_site = isset( $_SERVER['HTTP_SEC_FETCH_SITE'] ) ? sanitize_key( wp_unslash( $_SERVER['HTTP_SEC_FETCH_SITE'] ) ) : '';
+
+		if ( '' !== $fetch_site ) {
+			return 'cross-site' === $fetch_site;
+		}
+
+		$origin = isset( $_SERVER['HTTP_ORIGIN'] ) ? trim( sanitize_text_field( wp_unslash( $_SERVER['HTTP_ORIGIN'] ) ) ) : '';
+
+		if ( '' === $origin ) {
+			return false;
+		}
+
+		$origin_host = strtolower( (string) wp_parse_url( $origin, PHP_URL_HOST ) );
+
+		// "null" (an opaque origin) has no host and cannot be this site.
+		if ( '' === $origin_host ) {
+			return true;
+		}
+
+		$hosts = array( strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) ) );
+
+		if ( isset( $_SERVER['HTTP_HOST'] ) ) {
+			$hosts[] = strtolower( (string) wp_parse_url( 'http://' . sanitize_text_field( wp_unslash( $_SERVER['HTTP_HOST'] ) ), PHP_URL_HOST ) );
+		}
+
+		return ! in_array( $origin_host, array_filter( $hosts ), true );
 	}
 
 	/**

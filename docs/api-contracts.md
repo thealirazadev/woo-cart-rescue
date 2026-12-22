@@ -33,6 +33,10 @@ POST {home_url}/?wcr_action=restore&wcr_token={token}   -> restore
   email before the shopper does, so a GET or HEAD runs the validation below and, when it passes,
   renders a confirmation page whose single "Restore my cart" button POSTs back to the same URL.
   A GET with an invalid token gets the failure behavior directly.
+- A POST that the browser marks as sent from another site (`Sec-Fetch-Site: cross-site`, or an
+  `Origin` whose host is neither the site's nor the request's) is handled like a GET and only gets
+  the confirmation page, so another site cannot auto-submit its own restore link into a visitor's
+  session. A request without either header is not treated as cross-site.
 - Token format: `{send_id}.{expires}.{nonce}.{sig}` (see docs/architecture.md, Token format).
 
 Validation, in order (any failure stops with the generic outcome; reason code in parentheses is
