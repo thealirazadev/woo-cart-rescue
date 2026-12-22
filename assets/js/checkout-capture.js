@@ -49,6 +49,12 @@
 			credentials: 'same-origin',
 			headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
 			body: body
+		} ).then( function ( response ) {
+			// fetch() resolves on HTTP errors too (an expired nonce answers 403), so
+			// clear the de-duplication key and let the next change try again.
+			if ( ! response.ok ) {
+				lastSent = '';
+			}
 		} ).catch( function () {
 			// Allow a retry on the next change if the request failed.
 			lastSent = '';
