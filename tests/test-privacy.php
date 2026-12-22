@@ -98,6 +98,71 @@ class WCR_Test_Privacy extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Purging a cart also unschedules the queued send action for it.
+	 *
+	 * Left queued, the action would run after its send row was deleted.
+	 *
+	 * @return void
+	 */
+	public function test_purge_unschedules_pending_send_actions() {
+		global $wpdb;
+
+		$cart_id = $this->seed_cart( 'abandoned', 40 );
+
+		$wpdb->insert(
+			wcr_table( 'sends' ),
+			array(
+				'cart_id'       => $cart_id,
+				'step'          => 2,
+				'status'        => 'scheduled',
+				'scheduled_for' => wcr_now(),
+				'created_at'    => wcr_now(),
+				'updated_at'    => wcr_now(),
+			)
+		);
+		$send_id = (int) $wpdb->insert_id;
+
+		as_schedule_single_action( time() + HOUR_IN_SECONDS, 'wcr_send_step', array( $send_id ), 'woo-cart-rescue' );
+		$this->assertNotFalse( as_next_scheduled_action( 'wcr_send_step', array( $send_id ), 'woo-cart-rescue' ) );
+
+		( new WCR_Privacy() )->cleanup();
+
+		$this->assertNull( wcr_get_cart( $cart_id ) );
+		$this->assertFalse( as_next_scheduled_action( 'wcr_send_step', array( $send_id ), 'woo-cart-rescue' ) );
+	}
+
+	/**
+	 * A backlog larger than one purge batch is still cleared in a single run.
+	 *
+	 * @return void
+	 */
+	public function test_purge_clears_more_than_one_batch() {
+		global $wpdb;
+
+		$table = wcr_table( 'carts' );
+		$stamp = gmdate( 'Y-m-d H:i:s', time() - ( 40 * DAY_IN_SECONDS ) );
+		$count = WCR_Privacy::PURGE_BATCH + 3;
+		$rows  = array();
+
+		for ( $i = 0; $i < $count; $i++ ) {
+			$rows[] = $wpdb->prepare( '(%s, %s, 1, %s, %s, %s, %s)', 'bulk-' . $i, 'bulk@example.com', 'abandoned', $stamp, $stamp, $stamp );
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- Test fixture; every row was prepared above.
+		$wpdb->query( "INSERT INTO {$table} (cart_key, email, consent, status, last_activity_at, created_at, updated_at) VALUES " . implode( ', ', $rows ) );
+
+		$keep = $this->seed_cart( 'abandoned', 1 );
+
+		( new WCR_Privacy() )->cleanup();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Test assertion.
+		$left = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} WHERE cart_key LIKE 'bulk-%'" );
+
+		$this->assertSame( 0, $left );
+		$this->assertNotNull( wcr_get_cart( $keep ) );
+	}
+
+	/**
 	 * Recent non-recovered carts are kept.
 	 *
 	 * @return void

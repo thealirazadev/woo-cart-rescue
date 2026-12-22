@@ -15,6 +15,19 @@ if ( ! defined( 'ABSPATH' ) ) {
 class WCR_Privacy {
 
 	/**
+	 * Carts deleted per purge query.
+	 *
+	 * Keeps each IN () list and the id array in memory bounded when a store has a
+	 * large backlog, for example right after the retention window is shortened.
+	 */
+	const PURGE_BATCH = 500;
+
+	/**
+	 * Most purge batches one cleanup run works through before leaving the rest for the next run.
+	 */
+	const PURGE_MAX_BATCHES = 100;
+
+	/**
 	 * Registers the cleanup handler.
 	 *
 	 * @return void
@@ -298,6 +311,11 @@ class WCR_Privacy {
 	/**
 	 * Deletes non-recovered carts older than the cutoff with their sends and events.
 	 *
+	 * Works in batches of PURGE_BATCH so a large backlog never becomes one
+	 * unbounded IN () list. Pending sends of a purged cart are unscheduled first:
+	 * a queued `wcr_send_step` action would otherwise outlive its send row and
+	 * run against nothing.
+	 *
 	 * @param string $cutoff UTC MySQL datetime.
 	 * @return int Number of carts deleted.
 	 */
@@ -307,25 +325,49 @@ class WCR_Privacy {
 		$carts  = wcr_table( 'carts' );
 		$sends  = wcr_table( 'sends' );
 		$events = wcr_table( 'events' );
+		$total  = 0;
 
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Trusted whitelisted table names; values are prepared.
-		$ids = $wpdb->get_col(
-			$wpdb->prepare( "SELECT id FROM {$carts} WHERE last_activity_at < %s AND status NOT IN ('recovered','anonymized')", $cutoff )
-		);
+		for ( $batch = 0; $batch < self::PURGE_MAX_BATCHES; $batch++ ) {
+			// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Trusted whitelisted table names; values are prepared.
+			$ids = $wpdb->get_col(
+				$wpdb->prepare( "SELECT id FROM {$carts} WHERE last_activity_at < %s AND status NOT IN ('recovered','anonymized') ORDER BY id ASC LIMIT %d", $cutoff, self::PURGE_BATCH )
+			);
 
-		if ( empty( $ids ) ) {
-			return 0;
+			if ( empty( $ids ) ) {
+				break;
+			}
+
+			$ids          = array_map( 'absint', $ids );
+			$placeholders = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
+
+			$pending = $wpdb->get_col(
+				$wpdb->prepare( "SELECT id FROM {$sends} WHERE cart_id IN ({$placeholders}) AND status IN ('scheduled','sending')", $ids )
+			);
+
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$sends} WHERE cart_id IN ({$placeholders})", $ids ) );
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$events} WHERE cart_id IN ({$placeholders})", $ids ) );
+			$deleted = $wpdb->query( $wpdb->prepare( "DELETE FROM {$carts} WHERE id IN ({$placeholders})", $ids ) );
+			// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+
+			if ( ! empty( $pending ) && function_exists( 'as_unschedule_all_actions' ) ) {
+				foreach ( $pending as $send_id ) {
+					as_unschedule_all_actions( 'wcr_send_step', array( (int) $send_id ), 'woo-cart-rescue' );
+				}
+			}
+
+			if ( false === $deleted ) {
+				wcr_log( 'error', 'Failed to purge a batch of stale carts.' );
+				break;
+			}
+
+			$total += (int) $deleted;
+
+			if ( count( $ids ) < self::PURGE_BATCH ) {
+				break;
+			}
 		}
 
-		$ids          = array_map( 'absint', $ids );
-		$placeholders = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
-
-		$wpdb->query( $wpdb->prepare( "DELETE FROM {$sends} WHERE cart_id IN ({$placeholders})", $ids ) );
-		$wpdb->query( $wpdb->prepare( "DELETE FROM {$events} WHERE cart_id IN ({$placeholders})", $ids ) );
-		$deleted = $wpdb->query( $wpdb->prepare( "DELETE FROM {$carts} WHERE id IN ({$placeholders})", $ids ) );
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
-
-		return (int) $deleted;
+		return $total;
 	}
 
 	/**
