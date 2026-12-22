@@ -86,7 +86,9 @@ class WCR_Test_Uninstall extends WP_UnitTestCase {
 			$this->markTestSkipped( 'Requires multisite; run with WP_MULTISITE=1.' );
 		}
 
-		$site_id = self::factory()->blog->create();
+		// The new site has no Action Scheduler tables, so its unschedule queries fail harmlessly.
+		$suppress = $wpdb->suppress_errors( true );
+		$site_id  = self::factory()->blog->create();
 
 		switch_to_blog( $site_id );
 		WCR_Install::run_migrations();
@@ -99,6 +101,8 @@ class WCR_Test_Uninstall extends WP_UnitTestCase {
 		}
 
 		require dirname( __DIR__ ) . '/uninstall.php';
+
+		$wpdb->suppress_errors( $suppress );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verifying the table was dropped.
 		$this->assertNull( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $carts ) ) );
