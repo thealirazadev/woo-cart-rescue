@@ -48,4 +48,22 @@ class WCR_Test_Schedule_Actions extends WP_UnitTestCase {
 			$this->assertCount( 1, $pending, $hook );
 		}
 	}
+
+	/**
+	 * Deactivation removes the recurring actions so nothing runs without a callback.
+	 *
+	 * @return void
+	 */
+	public function test_deactivation_unschedules_the_recurring_actions() {
+		if ( ! function_exists( 'as_next_scheduled_action' ) ) {
+			$this->markTestSkipped( 'WooCommerce is not loaded.' );
+		}
+
+		WCR_Install::schedule_actions();
+		wcr_deactivate();
+
+		foreach ( array( 'wcr_abandonment_sweep', 'wcr_retention_cleanup' ) as $hook ) {
+			$this->assertFalse( as_next_scheduled_action( $hook, array(), 'woo-cart-rescue' ), $hook );
+		}
+	}
 }

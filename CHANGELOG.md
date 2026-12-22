@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Deactivating the plugin unschedules the recurring sweep and retention cleanup, so Action
+  Scheduler no longer records a failed action every 15 minutes while the plugin is inactive.
 - The abandonment sweep and the daily retention cleanup are scheduled again on the next admin page
   load when they are missing: on sites of a network where the plugin was network-activated, and
   after the actions were deleted from the Scheduled Actions screen. Before, carts on those sites

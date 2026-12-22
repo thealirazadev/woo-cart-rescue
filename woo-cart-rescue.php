@@ -109,6 +109,24 @@ function wcr_activate() {
 }
 
 /**
+ * Stops the recurring sweep and retention cleanup while the plugin is inactive.
+ *
+ * Left scheduled, Action Scheduler would run them with no callback registered and record a failed
+ * action every 15 minutes. Activation schedules them again.
+ *
+ * @return void
+ */
+function wcr_deactivate() {
+	if ( ! function_exists( 'as_unschedule_all_actions' ) ) {
+		return;
+	}
+
+	foreach ( array( 'wcr_abandonment_sweep', 'wcr_retention_cleanup' ) as $wcr_hook ) {
+		as_unschedule_all_actions( $wcr_hook, array(), 'woo-cart-rescue' );
+	}
+}
+
+/**
  * Shows the dependency notice after a blocked activation and clears it once.
  *
  * @return void
@@ -194,6 +212,7 @@ function wcr_declare_hpos_compatibility() {
 }
 
 register_activation_hook( __FILE__, 'wcr_activate' );
+register_deactivation_hook( __FILE__, 'wcr_deactivate' );
 add_action( 'before_woocommerce_init', 'wcr_declare_hpos_compatibility' );
 add_action( 'admin_init', 'wcr_maybe_show_activation_notice' );
 add_action( 'init', 'wcr_load_textdomain' );
