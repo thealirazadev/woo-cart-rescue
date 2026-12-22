@@ -139,7 +139,11 @@ woo-cart-rescue/
   templates/
     emails/recovery.php            HTML email body (WooCommerce template loader, theme-overridable)
     emails/plain/recovery.php      Plain-text email body
-    unsubscribe-confirmed.php      Standalone confirmation page (get_header/get_footer)
+    restore-confirm.php            Standalone restore confirmation page (POST button)
+    unsubscribe-confirmed.php      Standalone unsubscribe confirmation page
+                                   (both open and close through wcr_page_header/wcr_page_footer:
+                                   get_header/get_footer on classic themes, the theme's header and
+                                   footer template parts on block themes)
 
   assets/
     css/admin.css                  Report cards and settings layout tweaks
