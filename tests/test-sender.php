@@ -351,6 +351,38 @@ class WCR_Test_Sender extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A cart closed while its email was being sent gets no next step queued.
+	 *
+	 * @return void
+	 */
+	public function test_cart_closed_during_dispatch_is_not_chained() {
+		list( $cart_id, $send_id ) = $this->seed( 'abandoned' );
+
+		$sender = new class() extends WCR_Sender {
+			/**
+			 * Accepts the email and closes the cart, as an order paid meanwhile would.
+			 *
+			 * @param object $send   Send row.
+			 * @param object $cart   Cart row.
+			 * @param string $token  Full token string.
+			 * @param array  $coupon Coupon context.
+			 * @return bool
+			 */
+			protected function dispatch( $send, $cart, $token, $coupon = array() ) {
+				unset( $send, $token, $coupon );
+				wcr_close_cart( (int) $cart->id, 'completed', 'order_completed', 'test', array( 'abandoned' ) );
+
+				return true;
+			}
+		};
+
+		$sender->handle( $send_id );
+
+		$this->assertSame( 'sent', $this->send_row( $send_id )->status );
+		$this->assertNull( $this->send_for_step( $cart_id, 2 ) );
+	}
+
+	/**
 	 * Chaining skips a disabled step and schedules the next enabled one.
 	 *
 	 * @return void

@@ -121,7 +121,14 @@ class WCR_Sender {
 		if ( $sent ) {
 			$this->mark( $send_id, 'sent', $now );
 			wcr_log_event( (int) $cart->id, $send_id, 'email_sent', array( 'step' => (int) $send->step ) );
-			$this->chain_next( (int) $send->step, (int) $cart->id );
+
+			// The mailer can take a while. An order or an unsubscribe that closed the cart
+			// meanwhile already cancelled its sends, so only chain while it is still abandoned.
+			$current = wcr_get_cart( (int) $cart->id );
+
+			if ( $current && 'abandoned' === $current->status ) {
+				$this->chain_next( (int) $send->step, (int) $cart->id );
+			}
 		} else {
 			$this->handle_failure( $send, $cart, $coupon_code );
 		}
