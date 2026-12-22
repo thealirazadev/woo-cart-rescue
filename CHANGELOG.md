@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The daily retention purge works through stale carts in batches of 500 instead of one unbounded
   query, and unschedules the queued reminder actions of the carts it deletes.
 - Erasing a shopper's personal data cancels the reminders still queued for their open carts.
+- A restore POST sent from another site only shows the confirmation page. Before, a page elsewhere
+  could auto-submit its own restore link and replace a visitor's cart, and fill an empty billing
+  email with the address the link was sent to.
 - The unsubscribe page is kept out of full-page caches and search engines, like the restore page.
 - The restore confirmation and unsubscribe pages render with the theme's header and footer template
   parts under a block theme. They called `get_header()`, which a block theme cannot answer, so
