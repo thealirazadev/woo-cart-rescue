@@ -16,7 +16,7 @@
     unsubscribe cancels, records the opt-out hash, is idempotent;
   - orders: cancellation on placement, attribution inside/outside the window, order meta;
   - privacy: retention purge vs anonymization, exporter output, eraser effect;
-  - uninstall: tables, options, and scheduled actions removed.
+  - uninstall: tables, options, and scheduled actions removed, on every site of a network.
 - Manual QA (cannot be automated meaningfully): real email rendering in the mail catcher (HTML and
   plain text), checkout consent UX on the classic checkout and on the Checkout block (tick the
   box, type an email, confirm one capture request and one cart row) with a real theme, the report
@@ -105,7 +105,8 @@ with PHP 8.2 on Ubuntu, in two jobs:
 - **Integration tests (WordPress + WooCommerce)**: a `mariadb:11.4` service with a `wordpress_test`
   database, WordPress 6.8.2 core and its test library from the `wordpress-develop` tag archive,
   WooCommerce 10.6.2, and then `composer run test` with `WP_TESTS_DIR` and `WCR_TESTS_WOOCOMMERCE`
-  set, so the whole suite runs. These are the same steps as the provisioning section above.
+  set, so the whole suite runs, then `WP_MULTISITE=1 composer run test -- --group ms-required` for
+  the network uninstall test. These are the same steps as the provisioning section above.
 
 Not in CI: `composer run build` (needs wp-cli's dist-archive command) and the manual QA listed under
 Strategy.

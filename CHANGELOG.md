@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Deleting the plugin on a multisite network removes its tables, options and scheduled actions from
+  every site, not only the site it is deleted from.
 - A logged-in shopper who empties their cart no longer gets reminders for the old contents. The
   saved contents are cleared and pending sends cancelled; the row stays open so an order already
   awaiting payment can still be attributed, and adding items again tracks the new cart.

@@ -110,7 +110,8 @@ customer's user id) never changes.
 woo-cart-rescue/
   woo-cart-rescue.php              Plugin header, constants (WCR_VERSION, WCR_PATH, WCR_URL),
                                    WooCommerce guard, text domain, requires, boot WCR_Plugin
-  uninstall.php                    Drops wcr_* tables, deletes options, unschedules actions
+  uninstall.php                    Drops wcr_* tables, deletes options, unschedules actions, on
+                                   every site of a network
   readme.txt                       WordPress.org-style plugin readme
   composer.json                    Dev deps + scripts (lint, lint:fix, test)
   phpcs.xml.dist                   PHPCS ruleset extending WordPress-Extra + WordPress-Docs

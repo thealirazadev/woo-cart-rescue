@@ -114,3 +114,6 @@ jobs:
 
       - name: Run PHPUnit (WordPress + WooCommerce)
         run: composer run test
+
+      - name: Run PHPUnit (multisite)
+        run: WP_MULTISITE=1 composer run test -- --group ms-required

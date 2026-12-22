@@ -71,4 +71,38 @@ class WCR_Test_Uninstall extends WP_UnitTestCase {
 		$this->assertFalse( get_option( 'wcr_db_version' ) );
 		$this->assertFalse( get_option( 'wcr_settings' ) );
 	}
+
+	/**
+	 * On a network every site that loaded the plugin is cleaned, not only the current one.
+	 *
+	 * @group ms-required
+	 *
+	 * @return void
+	 */
+	public function test_uninstall_cleans_every_site_of_a_network() {
+		global $wpdb;
+
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Requires multisite; run with WP_MULTISITE=1.' );
+		}
+
+		$site_id = self::factory()->blog->create();
+
+		switch_to_blog( $site_id );
+		WCR_Install::run_migrations();
+		update_option( 'wcr_token_secret', 'other-site-secret' );
+		$carts = wcr_table( 'carts' );
+		restore_current_blog();
+
+		if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
+			define( 'WP_UNINSTALL_PLUGIN', 'woo-cart-rescue/woo-cart-rescue.php' );
+		}
+
+		require dirname( __DIR__ ) . '/uninstall.php';
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verifying the table was dropped.
+		$this->assertNull( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $carts ) ) );
+		$this->assertFalse( get_blog_option( $site_id, 'wcr_token_secret' ) );
+		$this->assertFalse( get_blog_option( $site_id, 'wcr_db_version' ) );
+	}
 }
