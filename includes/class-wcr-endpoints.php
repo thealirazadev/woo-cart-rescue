@@ -172,8 +172,15 @@ class WCR_Endpoints {
 		$wcr_valid       = 'invalid' !== $wcr_state;
 		$wcr_confirm_url = ( 'confirm' === $wcr_state ) ? wcr_unsubscribe_url( $token ) : '';
 
+		// Like the restore page, this one is per-token: keep full-page caches and
+		// search engines away from the signed link and its confirmation form.
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true );
+		}
+
 		status_header( 200 );
 		nocache_headers();
+		header( 'X-Robots-Tag: noindex, nofollow' );
 
 		include WCR_PATH . 'templates/unsubscribe-confirmed.php';
 		exit;
