@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A plain-text recovery email whose template override dropped the unsubscribe link gets a text
   unsubscribe line instead of raw HTML.
 - The classic checkout retries a guest capture that the server answered with an error.
+- A restore no longer reopens a cart that an order or an unsubscribe closed while the restore ran,
+  and a cart closed while its reminder was being sent gets no next reminder queued.
 - The report shows recovered revenue per currency. A store selling in several currencies used to see
   every recovered total added together and labelled in the store currency.
 - Deactivating the plugin unschedules the recurring sweep and retention cleanup, so Action
