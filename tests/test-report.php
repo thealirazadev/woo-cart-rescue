@@ -157,4 +157,29 @@ class WCR_Test_Report extends WP_UnitTestCase {
 		$this->assertFalse( $data['has_data'] );
 		$this->assertSame( 0, $data['recovered'] );
 	}
+
+	/**
+	 * A date range entered backwards is swapped instead of reporting no activity.
+	 *
+	 * @return void
+	 */
+	public function test_backwards_range_is_swapped() {
+		$this->seed_recovered( 'swap-1', 'USD', 30.0 );
+
+		$_GET['wcr_from'] = gmdate( 'Y-m-d', time() + DAY_IN_SECONDS );
+		$_GET['wcr_to']   = gmdate( 'Y-m-d', time() - DAY_IN_SECONDS );
+
+		$render = new ReflectionMethod( WCR_Admin::class, 'render_report_tab' );
+		$render->setAccessible( true );
+
+		ob_start();
+		$render->invoke( new WCR_Admin() );
+		$html = ob_get_clean();
+
+		unset( $_GET['wcr_from'], $_GET['wcr_to'] );
+
+		$this->assertStringContainsString( 'name="wcr_from" value="' . gmdate( 'Y-m-d', time() - DAY_IN_SECONDS ) . '"', $html );
+		$this->assertStringContainsString( 'name="wcr_to" value="' . gmdate( 'Y-m-d', time() + DAY_IN_SECONDS ) . '"', $html );
+		$this->assertStringNotContainsString( 'No cart activity in this range yet.', $html );
+	}
 }

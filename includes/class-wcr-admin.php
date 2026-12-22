@@ -399,6 +399,11 @@ class WCR_Admin {
 		$from = $this->normalize_date( $from, gmdate( 'Y-m-d', time() - ( 30 * DAY_IN_SECONDS ) ) );
 		$to   = $this->normalize_date( $to, gmdate( 'Y-m-d' ) );
 
+		// A range entered backwards would match nothing and read as "no activity"; swap it.
+		if ( $from > $to ) {
+			list( $from, $to ) = array( $to, $from );
+		}
+
 		$data = $this->get_report_data( $from, $to );
 		?>
 		<form method="get" class="wcr-report-filter" aria-label="<?php esc_attr_e( 'Filter the recovery report by date range', 'woo-cart-rescue' ); ?>">
