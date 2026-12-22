@@ -9,31 +9,31 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-07-27T06:24:43+00:00\n"
+"POT-Creation-Date: 2026-12-22T14:07:49+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: woo-cart-rescue\n"
 
 #. Plugin Name of the plugin
-#: woo-cart-rescue.php
+#: woo-cart-rescue.php:3
 #: includes/class-wcr-privacy.php:56
 #: includes/class-wcr-privacy.php:71
 msgid "WooCommerce Cart Rescue"
 msgstr ""
 
 #. Plugin URI of the plugin
-#: woo-cart-rescue.php
+#: woo-cart-rescue.php:4
 msgid "https://github.com/thealirazadev/woo-cart-rescue"
 msgstr ""
 
 #. Description of the plugin
-#: woo-cart-rescue.php
+#: woo-cart-rescue.php:5
 msgid "Consent-gated abandoned cart recovery for WooCommerce with signed restore links, a race-safe email sequence, and a GDPR data lifecycle."
 msgstr ""
 
 #: includes/class-wcr-admin.php:64
 #: includes/class-wcr-admin.php:65
-#: includes/class-wcr-admin.php:341
+#: includes/class-wcr-admin.php:355
 msgid "Cart Rescue"
 msgstr ""
 
@@ -95,205 +95,214 @@ msgstr ""
 msgid "Coupon validity (days)"
 msgstr ""
 
-#: includes/class-wcr-admin.php:140
+#: includes/class-wcr-admin.php:132
+msgid "Coupon cooldown (days)"
+msgstr ""
+
+#: includes/class-wcr-admin.php:141
 msgid "Control how carts are captured and when idle carts become eligible for recovery."
 msgstr ""
 
-#: includes/class-wcr-admin.php:153
+#: includes/class-wcr-admin.php:154
 msgid "Track carts and send recovery emails."
 msgstr ""
 
-#: includes/class-wcr-admin.php:167
+#: includes/class-wcr-admin.php:168
 msgid "Minutes of inactivity before a cart is considered abandoned (5 to 10080)."
 msgstr ""
 
-#: includes/class-wcr-admin.php:180
+#: includes/class-wcr-admin.php:181
 msgid "Days to keep non-recovered cart data before it is purged (1 to 3650)."
 msgstr ""
 
-#: includes/class-wcr-admin.php:193
+#: includes/class-wcr-admin.php:194
 msgid "How long a restore link stays valid after it is sent (1 to 365 days)."
 msgstr ""
 
-#: includes/class-wcr-admin.php:206
+#: includes/class-wcr-admin.php:207
 msgid "Days after a restore click during which an order counts as recovered (0 to 365)."
 msgstr ""
 
-#: includes/class-wcr-admin.php:216
+#: includes/class-wcr-admin.php:217
 msgid "Up to three reminders. Step 1 is delayed from abandonment; steps 2 and 3 from the previous send. Disabled steps are skipped."
 msgstr ""
 
-#: includes/class-wcr-admin.php:231
+#: includes/class-wcr-admin.php:232
 msgid "Send this reminder"
 msgstr ""
 
-#: includes/class-wcr-admin.php:234
+#: includes/class-wcr-admin.php:235
 msgid "Delay (minutes):"
 msgstr ""
 
-#: includes/class-wcr-admin.php:240
+#: includes/class-wcr-admin.php:241
 msgid "Attach a recovery coupon to this reminder"
 msgstr ""
 
-#: includes/class-wcr-admin.php:255
+#: includes/class-wcr-admin.php:256
 msgid "Shown next to the checkout consent checkbox. Name what is stored and why."
 msgstr ""
 
-#: includes/class-wcr-admin.php:265
+#: includes/class-wcr-admin.php:266
 msgid "Generate a unique, single-use coupon per send and offer it in the reminder email. Choose which steps carry a coupon under Recovery email steps above."
 msgstr ""
 
-#: includes/class-wcr-admin.php:278
+#: includes/class-wcr-admin.php:279
 msgid "Attach a coupon to reminders that have the coupon toggle switched on."
 msgstr ""
 
-#: includes/class-wcr-admin.php:293
+#: includes/class-wcr-admin.php:294
 msgid "Percentage discount"
 msgstr ""
 
-#: includes/class-wcr-admin.php:294
+#: includes/class-wcr-admin.php:295
 msgid "Fixed cart discount"
 msgstr ""
 
-#: includes/class-wcr-admin.php:296
+#: includes/class-wcr-admin.php:297
 msgid "A percentage of the cart total, or a fixed amount in the store currency."
 msgstr ""
 
-#: includes/class-wcr-admin.php:309
+#: includes/class-wcr-admin.php:310
 msgid "The discount value. Percentage discounts are capped at 100."
 msgstr ""
 
-#: includes/class-wcr-admin.php:322
+#: includes/class-wcr-admin.php:323
 msgid "How long each generated coupon stays valid after it is sent (1 to 365 days)."
 msgstr ""
 
-#: includes/class-wcr-admin.php:343
+#: includes/class-wcr-admin.php:336
+msgid "After a shopper is sent a coupon, reminders for their other carts go out without one for this many days, so abandoning a new cart does not earn another discount. 0 turns the cooldown off. Every coupon is also locked to the email address it was sent to."
+msgstr ""
+
+#: includes/class-wcr-admin.php:357
 msgid "Settings"
 msgstr ""
 
-#: includes/class-wcr-admin.php:344
+#: includes/class-wcr-admin.php:358
 msgid "Report"
 msgstr ""
 
-#: includes/class-wcr-admin.php:390
+#: includes/class-wcr-admin.php:404
 msgid "Filter the recovery report by date range"
 msgstr ""
 
-#: includes/class-wcr-admin.php:393
+#: includes/class-wcr-admin.php:407
 msgid "From"
 msgstr ""
 
-#: includes/class-wcr-admin.php:395
+#: includes/class-wcr-admin.php:409
 msgid "To"
 msgstr ""
 
-#: includes/class-wcr-admin.php:397
+#: includes/class-wcr-admin.php:411
 msgid "Filter"
 msgstr ""
 
-#: includes/class-wcr-admin.php:401
+#: includes/class-wcr-admin.php:415
 msgid "Recovery summary"
 msgstr ""
 
-#: includes/class-wcr-admin.php:402
+#: includes/class-wcr-admin.php:416
 msgid "Recovery summary for the selected date range"
 msgstr ""
 
-#: includes/class-wcr-admin.php:404
+#: includes/class-wcr-admin.php:418
 msgid "Carts abandoned"
 msgstr ""
 
-#: includes/class-wcr-admin.php:408
+#: includes/class-wcr-admin.php:422
 msgid "Emails sent"
 msgstr ""
 
 #. translators: 1: step 1 count, 2: step 2 count, 3: step 3 count.
-#: includes/class-wcr-admin.php:414
+#: includes/class-wcr-admin.php:428
 #, php-format
 msgid "Step 1: %1$s, Step 2: %2$s, Step 3: %3$s"
 msgstr ""
 
-#: includes/class-wcr-admin.php:423
+#: includes/class-wcr-admin.php:437
 msgid "Recovered orders"
 msgstr ""
 
-#: includes/class-wcr-admin.php:427
+#: includes/class-wcr-admin.php:441
 msgid "Recovered revenue"
 msgstr ""
 
-#: includes/class-wcr-admin.php:431
+#: includes/class-wcr-admin.php:445
 msgid "Recovery rate"
 msgstr ""
 
-#: includes/class-wcr-admin.php:435
+#: includes/class-wcr-admin.php:449
 msgid "Opens: not tracked."
 msgstr ""
 
-#: includes/class-wcr-admin.php:437
+#: includes/class-wcr-admin.php:451
 msgid "No cart activity in this range yet."
 msgstr ""
 
-#: includes/class-wcr-capture.php:116
+#: includes/class-wcr-capture.php:257
+#: includes/class-wcr-capture.php:327
 msgid "Your session has expired. Please refresh the page and try again."
 msgstr ""
 
-#: includes/class-wcr-capture.php:128
+#: includes/class-wcr-capture.php:269
 msgid "Cart saving is currently unavailable."
 msgstr ""
 
-#: includes/class-wcr-capture.php:140
+#: includes/class-wcr-capture.php:281
 msgid "Please enter a valid email address."
 msgstr ""
 
-#: includes/class-wcr-capture.php:152
+#: includes/class-wcr-capture.php:293
 msgid "Please tick the consent box to save your cart."
 msgstr ""
 
-#: includes/class-wcr-capture.php:195
+#: includes/class-wcr-capture.php:407
 msgid "Privacy Policy"
 msgstr ""
 
 #. translators: %d: recovery step number.
-#: includes/class-wcr-email-recovery.php:55
+#: includes/class-wcr-email-recovery.php:62
 #, php-format
 msgid "Cart recovery: step %d"
 msgstr ""
 
-#: includes/class-wcr-email-recovery.php:56
+#: includes/class-wcr-email-recovery.php:63
 msgid "Reminder sent to a shopper who left items in their cart."
 msgstr ""
 
-#: includes/class-wcr-email-recovery.php:73
+#: includes/class-wcr-email-recovery.php:80
 msgid "You left something in your cart"
 msgstr ""
 
-#: includes/class-wcr-email-recovery.php:82
+#: includes/class-wcr-email-recovery.php:89
 msgid "Your cart is waiting"
 msgstr ""
 
-#: includes/class-wcr-email-recovery.php:135
+#: includes/class-wcr-email-recovery.php:143
 msgid "there"
 msgstr ""
 
-#: includes/class-wcr-email-recovery.php:211
+#: includes/class-wcr-email-recovery.php:276
 msgid "Item"
 msgstr ""
 
-#: includes/class-wcr-email-recovery.php:247
+#: includes/class-wcr-email-recovery.php:320
 #: templates/emails/recovery.php:108
 msgid "Unsubscribe from cart reminders"
 msgstr ""
 
-#: includes/class-wcr-endpoints.php:176
+#: includes/class-wcr-endpoints.php:204
 msgid "We saved your cart. You can finish checking out below."
 msgstr ""
 
-#: includes/class-wcr-endpoints.php:193
+#: includes/class-wcr-endpoints.php:330
 msgid "This link is no longer valid."
 msgstr ""
 
 #. translators: %d: number of saved items no longer available.
-#: includes/class-wcr-endpoints.php:249
+#: includes/class-wcr-endpoints.php:386
 #, php-format
 msgid "%d item from your saved cart is no longer available."
 msgid_plural "%d items from your saved cart are no longer available."
@@ -344,21 +353,21 @@ msgstr ""
 msgid "Email me a reminder if I do not finish checking out."
 msgstr ""
 
-#: includes/wcr-functions.php:592
+#: includes/wcr-functions.php:803
 msgid "Auto-generated abandoned cart recovery coupon."
 msgstr ""
 
 #. translators: %s: discount amount, for example "10%" or "$10.00".
-#: includes/wcr-functions.php:636
+#: includes/wcr-functions.php:907
 #, php-format
 msgid "%s off"
 msgstr ""
 
-#: includes/wcr-functions.php:714
+#: includes/wcr-functions.php:1040
 msgid "The idle window was adjusted to the allowed range (5 to 10080 minutes)."
 msgstr ""
 
-#: includes/wcr-functions.php:721
+#: includes/wcr-functions.php:1047
 msgid "The retention window was adjusted to the allowed range (1 to 3650 days)."
 msgstr ""
 
@@ -444,26 +453,50 @@ msgstr ""
 msgid "If the button does not work, copy and paste this link into your browser:"
 msgstr ""
 
-#: templates/unsubscribe-confirmed.php:20
+#: templates/restore-confirm.php:21
+msgid "Your saved cart is waiting"
+msgstr ""
+
+#: templates/restore-confirm.php:22
+msgid "Restore it to pick up where you left off and finish checking out."
+msgstr ""
+
+#: templates/restore-confirm.php:24
+msgid "Restore my cart"
+msgstr ""
+
+#: templates/restore-confirm.php:26
+#: templates/unsubscribe-confirmed.php:49
+msgid "Return to shop"
+msgstr ""
+
+#: templates/unsubscribe-confirmed.php:26
+msgid "Unsubscribe from cart reminders?"
+msgstr ""
+
+#. translators: %s: site title.
+#: templates/unsubscribe-confirmed.php:30
+#, php-format
+msgid "Confirm below and %s will stop emailing you about carts you leave behind."
+msgstr ""
+
+#: templates/unsubscribe-confirmed.php:35
+#: templates/unsubscribe-confirmed.php:46
+msgid "Unsubscribe"
+msgstr ""
+
+#: templates/unsubscribe-confirmed.php:38
 msgid "You have been unsubscribed"
 msgstr ""
 
 #. translators: %s: site title.
-#: templates/unsubscribe-confirmed.php:24
+#: templates/unsubscribe-confirmed.php:42
 #, php-format
 msgid "You will not receive further cart reminder emails from %s."
 msgstr ""
 
-#: templates/unsubscribe-confirmed.php:28
-msgid "Unsubscribe"
-msgstr ""
-
-#: templates/unsubscribe-confirmed.php:29
+#: templates/unsubscribe-confirmed.php:47
 msgid "This link is not valid."
-msgstr ""
-
-#: templates/unsubscribe-confirmed.php:31
-msgid "Return to shop"
 msgstr ""
 
 #: woo-cart-rescue.php:151
