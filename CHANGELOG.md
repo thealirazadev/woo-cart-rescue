@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The daily retention purge works through stale carts in batches of 500 instead of one unbounded
+  query, and unschedules the queued reminder actions of the carts it deletes.
+- Erasing a shopper's personal data cancels the reminders still queued for their open carts.
+- The unsubscribe page is kept out of full-page caches and search engines, like the restore page.
+- A plain-text recovery email whose template override dropped the unsubscribe link gets a text
+  unsubscribe line instead of raw HTML.
+- The classic checkout retries a guest capture that the server answered with an error.
 - Deactivating the plugin unschedules the recurring sweep and retention cleanup, so Action
   Scheduler no longer records a failed action every 15 minutes while the plugin is inactive.
 - The abandonment sweep and the daily retention cleanup are scheduled again on the next admin page
