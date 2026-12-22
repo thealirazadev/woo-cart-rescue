@@ -217,10 +217,20 @@ class WCR_Privacy {
 		$now   = wcr_now();
 
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted whitelisted table name; values are prepared.
+		$open = $wpdb->get_col(
+			$wpdb->prepare( "SELECT id FROM {$carts} WHERE email = %s AND status IN ('active','abandoned')", $email )
+		);
+
 		$affected = $wpdb->query(
 			$wpdb->prepare( "UPDATE {$carts} SET email = NULL, user_id = NULL, cart_contents = NULL, status = 'anonymized', updated_at = %s WHERE email = %s", $now, $email )
 		);
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+		// An erased cart must not keep reminders queued: cancel its pending sends and
+		// unschedule their actions instead of leaving them for the send-time recheck.
+		foreach ( (array) $open as $cart_id ) {
+			wcr_cancel_pending_sends( (int) $cart_id );
+		}
 
 		return array(
 			'items_removed'  => ( $affected > 0 ),

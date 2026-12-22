@@ -243,6 +243,26 @@ class WCR_Test_Privacy extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Erasing an open cart cancels its queued reminder and unschedules the action.
+	 *
+	 * @return void
+	 */
+	public function test_eraser_cancels_pending_sends() {
+		global $wpdb;
+
+		$cart_id = $this->seed_cart( 'abandoned', 1, 'erase-queued@example.com' );
+		$send_id = wcr_enqueue_send( $cart_id, 1, gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ) );
+
+		$this->assertGreaterThan( 0, $send_id );
+		$this->assertNotFalse( as_next_scheduled_action( 'wcr_send_step', array( $send_id ), 'woo-cart-rescue' ) );
+
+		( new WCR_Privacy() )->erase_personal_data( 'erase-queued@example.com' );
+
+		$this->assertSame( 'cancelled', wcr_get_send( $send_id )->status );
+		$this->assertFalse( as_next_scheduled_action( 'wcr_send_step', array( $send_id ), 'woo-cart-rescue' ) );
+	}
+
+	/**
 	 * After erasure the exporter returns nothing for that address.
 	 *
 	 * @return void
