@@ -281,9 +281,10 @@ class WCR_Install {
 	/**
 	 * Migration 4: autoloads the schema version option.
 	 *
-	 * run_migrations() reads wcr_db_version on every request. It used to be
-	 * stored without autoload, which cost a database query on every page load
-	 * of a site without a persistent object cache. No schema change.
+	 * The version check in run_migrations() reads wcr_db_version on every
+	 * request. It used to be stored without autoload, which cost a database
+	 * query on every page load of a site without a persistent object cache.
+	 * No schema change.
 	 *
 	 * @return void
 	 */
