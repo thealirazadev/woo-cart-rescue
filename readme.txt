@@ -2,7 +2,7 @@
 Contributors: thealirazadev
 Tags: woocommerce, abandoned cart, cart recovery, email, gdpr
 Requires at least: 6.4
-Tested up to: 6.6
+Tested up to: 6.8
 Requires PHP: 8.1
 WC requires at least: 8.0
 WC tested up to: 10.9
