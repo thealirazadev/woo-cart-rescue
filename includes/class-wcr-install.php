@@ -17,7 +17,7 @@ class WCR_Install {
 	/**
 	 * Highest migration number the current code knows how to apply.
 	 */
-	const DB_VERSION = 3;
+	const DB_VERSION = 4;
 
 	/**
 	 * Runs the full activation routine: migrations, secret, and scheduled actions.
@@ -116,7 +116,8 @@ class WCR_Install {
 				self::$method();
 			}
 
-			update_option( 'wcr_db_version', $version, false );
+			// Autoloaded: run_migrations() reads it on every request.
+			update_option( 'wcr_db_version', $version, true );
 		}
 	}
 
@@ -275,5 +276,20 @@ class WCR_Install {
 		) {$charset_collate};";
 
 		dbDelta( $schema );
+	}
+
+	/**
+	 * Migration 4: autoloads the schema version option.
+	 *
+	 * run_migrations() reads wcr_db_version on every request. It used to be
+	 * stored without autoload, which cost a database query on every page load
+	 * of a site without a persistent object cache. No schema change.
+	 *
+	 * @return void
+	 */
+	private static function migrate_4() {
+		if ( function_exists( 'wp_set_option_autoload' ) ) {
+			wp_set_option_autoload( 'wcr_db_version', true );
+		}
 	}
 }

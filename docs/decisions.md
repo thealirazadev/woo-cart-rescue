@@ -22,7 +22,8 @@ not posts, guests have no user row, the abandonment sweep needs an indexed
 and the report needs `SUM` and `COUNT`. Meta tables offer none of that. The cost is owning schema
 changes, so `WCR_Install::run_migrations()` applies numbered migrations in order and records
 progress in the `wcr_db_version` option. An applied migration is never edited: adding the coupon
-column was a new `migrate_2()`, not a change to `migrate_1()`.
+column was a new `migrate_2()`, not a change to `migrate_1()`. The version check runs on every
+request, so `wcr_db_version` is autoloaded (`migrate_4()` switched existing installs over).
 
 ## 3. Action Scheduler for every timed job
 
