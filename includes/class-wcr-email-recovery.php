@@ -317,6 +317,11 @@ class WCR_Email_Recovery extends WC_Email {
 			}
 		}
 
+		// A plain-text email shows markup as literal text, so it gets a bare link line instead.
+		if ( 'plain' === $this->get_email_type() ) {
+			return rtrim( $content ) . "\n\n" . __( 'Unsubscribe from cart reminders:', 'woo-cart-rescue' ) . "\n" . esc_url_raw( $unsubscribe_url ) . "\n";
+		}
+
 		return $content . '<p style="font-size:12px;"><a href="' . esc_url( $unsubscribe_url ) . '">' . esc_html__( 'Unsubscribe from cart reminders', 'woo-cart-rescue' ) . '</a></p>';
 	}
 }
