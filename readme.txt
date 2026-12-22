@@ -63,6 +63,10 @@ Coupons are off by default. When you enable them and switch on the coupon toggle
 * Carts are now closed when the order is paid (or put on hold), not when checkout creates it, so a declined payment keeps the reminders going.
 * A logged-in customer who empties their cart no longer gets reminders for it.
 * Unticking the guest consent box at checkout removes the saved cart.
+* The restore and unsubscribe pages use the theme's header and footer under block themes.
+* A restore link submitted from another site only shows the confirmation page.
+* The report shows recovered revenue per currency.
+* The retention cleanup works in batches and unschedules the reminders of the carts it deletes; erasing a shopper's data cancels their queued reminders.
 
 = 1.1.0 =
 * Optional auto-generated recovery coupons: a unique, single-use, expiring WooCommerce coupon per send, exposed through the {coupon_code} email merge tag and applied automatically when the restore link is followed. Expired coupons are removed by the retention cleanup.
